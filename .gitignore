@@ -1,0 +1,11 @@
+node_modules/
+/dist/
+/web/dist/
+/data/
+*.sqlite
+*.sqlite-*
+*.pem
+*.key
+.env
+.env.*
+!.env.example
