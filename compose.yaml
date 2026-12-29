@@ -1,0 +1,48 @@
+services:
+  kinhub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      AUTH_STRATEGY: entra
+      DATABASE_PATH: ${DATABASE_PATH:-/app/data/kinhub-local.sqlite}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:?Set ENTRA_TENANT_ID in the local .env file}
+      ENTRA_AUTHORITY: ${ENTRA_AUTHORITY:?Set ENTRA_AUTHORITY in the local .env file}
+      ENTRA_OPENID_METADATA_URL: ${ENTRA_OPENID_METADATA_URL:?Set ENTRA_OPENID_METADATA_URL in the local .env file}
+      ENTRA_PWA_CLIENT_ID: ${ENTRA_PWA_CLIENT_ID:?Set ENTRA_PWA_CLIENT_ID in the local .env file}
+      ENTRA_CHAT_CLIENT_ID: ${ENTRA_CHAT_CLIENT_ID:?Set ENTRA_CHAT_CLIENT_ID in the local .env file}
+      ENTRA_CHAT_CLIENT_SECRET: ${ENTRA_CHAT_CLIENT_SECRET:?Set ENTRA_CHAT_CLIENT_SECRET in the local .env file}
+      ENTRA_CHAT_SCOPE: ${ENTRA_CHAT_SCOPE:-Chat.Access}
+      ENTRA_MCP_CLIENT_ID: ${ENTRA_MCP_CLIENT_ID:?Set ENTRA_MCP_CLIENT_ID in the local .env file}
+      ENTRA_MCP_SCOPE: ${ENTRA_MCP_SCOPE:-KinHub.Access}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-http://host.docker.internal:11434/v1}
+      MODEL_NAME: ${MODEL_NAME:-qwen3:1.7b}
+      KINHUB_HOST: 0.0.0.0
+      KINHUB_CONTAINER_BIND: "true"
+      KINHUB_PORT: "8443"
+    ports:
+      - "127.0.0.1:${KINHUB_HOST_PORT:-8443}:8443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - kinhub-data:/app/data
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8443/api/config').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  kinhub-data:
