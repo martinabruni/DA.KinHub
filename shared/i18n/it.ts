@@ -3,8 +3,13 @@ export const it = {
     name: "KinHub",
     description: "La chat di casa.",
     signInTitle: "Accedi a KinHub",
+    startupStatus: "Caricamento di KinHub…",
+    reloadApp: "Ricarica la pagina",
+    openDesignSystem: "Apri il catalogo",
     redirectTitle: "Accesso KinHub",
     redirectStatus: "Completamento dell’accesso…",
+    redirectError: "Accesso non completato. Torna a KinHub per riprovare.",
+    backToApp: "Torna a KinHub",
   },
   ui: {
     chat: "Chat",

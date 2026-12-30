@@ -7,7 +7,12 @@
     <title>{{redirectTitle}}</title>
   </head>
   <body>
-    <main class="sign-in"><p role="status">{{redirectStatus}}</p></main>
+    <main class="sign-in">
+      <div class="sign-in-content">
+        <p id="redirect-status" role="status" data-error="{{redirectError}}">{{redirectStatus}}</p>
+        <p><a href="/" referrerpolicy="no-referrer">{{backToApp}}</a></p>
+      </div>
+    </main>
     <script type="module">
       import { broadcastResponseToMainFrame } from "@azure/msal-browser/redirect-bridge";
       import "@fontsource-variable/inter";
@@ -18,7 +23,8 @@
 
       initializeTheme();
       broadcastResponseToMainFrame().catch(() => {
-        console.error("Microsoft authentication callback could not be completed.");
+        const status = document.getElementById("redirect-status");
+        status.textContent = status.dataset.error;
       });
     </script>
   </body>
