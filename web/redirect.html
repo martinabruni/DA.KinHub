@@ -3,13 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="{{themeColor}}" />
     <title>{{redirectTitle}}</title>
   </head>
   <body>
-    <p>{{redirectStatus}}</p>
+    <main class="sign-in"><p role="status">{{redirectStatus}}</p></main>
     <script type="module">
       import { broadcastResponseToMainFrame } from "@azure/msal-browser/redirect-bridge";
+      import "@fontsource-variable/inter";
+      import "./src/design-system/tokens.css";
+      import "./src/design-system/base.css";
+      import "./src/style.css";
+      import { initializeTheme } from "./src/design-system/theme-preference";
 
+      initializeTheme();
       broadcastResponseToMainFrame().catch((error) => {
         console.error(error);
       });

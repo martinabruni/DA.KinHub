@@ -36,12 +36,12 @@ export const conversationsApi = {
     (await request<{ chats: ChatSummary[] }>("/api/chats", headers, signal)).chats,
   detail: (id: string, headers: Record<string, string>, signal?: AbortSignal) =>
     request<ChatDetail>(`/api/chats/${encodeURIComponent(id)}`, headers, signal),
-  create: (input: CreateChat, headers: Record<string, string>) =>
-    request<ChatDetail>("/api/chats", headers, undefined, { method: "POST", body: JSON.stringify(input) }),
-  update: (id: string, input: UpdateChat, headers: Record<string, string>) =>
-    request<ChatSummary>(`/api/chats/${encodeURIComponent(id)}`, headers, undefined, { method: "PATCH", body: JSON.stringify(input) }),
-  delete: (id: string, headers: Record<string, string>) =>
-    request<void>(`/api/chats/${encodeURIComponent(id)}`, headers, undefined, { method: "DELETE" }),
+  create: (input: CreateChat, headers: Record<string, string>, signal?: AbortSignal) =>
+    request<ChatDetail>("/api/chats", headers, signal, { method: "POST", body: JSON.stringify(input) }),
+  update: (id: string, input: UpdateChat, headers: Record<string, string>, signal?: AbortSignal) =>
+    request<ChatSummary>(`/api/chats/${encodeURIComponent(id)}`, headers, signal, { method: "PATCH", body: JSON.stringify(input) }),
+  delete: (id: string, headers: Record<string, string>, signal?: AbortSignal) =>
+    request<void>(`/api/chats/${encodeURIComponent(id)}`, headers, signal, { method: "DELETE" }),
   send: (id: string, message: string, headers: Record<string, string>, signal: AbortSignal) =>
     request<{ answer: string; messages: ChatDetail["messages"] }>(`/api/chats/${encodeURIComponent(id)}/messages`,
       headers, signal, { method: "POST", body: JSON.stringify({ message }) }),

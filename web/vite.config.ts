@@ -1,14 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { resolve } from "node:path";
-import { readFileSync } from "node:fs";
 import { defaultLocale, messages } from "../shared/i18n/index.js";
+import { systemThemes, themes, themeBootstrap, themeStyles } from "./src/design-system/themes.js";
 
-const tokens = readFileSync(resolve("web/src/design-system/tokens.css"), "utf8");
-const themeColor = tokens.match(/--chrome-light:\s*(#[0-9a-f]{6});/i)?.[1];
-if (!themeColor) throw new Error("Missing --chrome-light palette token");
+const themeColor = themes[systemThemes.light].colors.surface;
 const htmlCopy: Record<string, string> = { locale: defaultLocale, themeColor, ...messages.app };
 const htmlEntities: Record<string, string> = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" };
 
@@ -26,8 +23,16 @@ export default defineConfig({
         });
       },
     },
+    {
+      name: "kinhub-theme-tokens",
+      transformIndexHtml() {
+        return [
+          { tag: "style", children: themeStyles(), injectTo: "head-prepend" },
+          { tag: "script", children: themeBootstrap(), injectTo: "head-prepend" },
+        ];
+      },
+    },
     react(),
-    tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["apple-touch-icon.png"],

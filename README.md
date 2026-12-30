@@ -13,7 +13,7 @@ npm run seed
 npm start
 ```
 
-Apri `http://localhost:8443` e accedi con Microsoft. Il database predefinito è `./data/kinhub-local.sqlite`, mantenuto per compatibilità con il volume Compose esistente. Crea una chat per iniziare. In alto puoi scegliere il tema di sistema (predefinito), Chiaro o Scuro.
+Apri `http://localhost:8443` e accedi con Microsoft. Il database predefinito è `./data/kinhub-local.sqlite`, mantenuto per compatibilità con il volume Compose esistente. La nuova chat resta una bozza fino al primo invio. Puoi scegliere il tema dalle impostazioni dell’account, accessibili dall’avatar accanto al compositore.
 
 Il flusso delle conversazioni usa le API persistenti `/api/chats` e `/api/chats/:id/messages`; il messaggio viene mostrato come attività in corso e la risposta appare completa al termine. I testi delle API e dell’interfaccia sono nel catalogo condiviso [`shared/i18n/it.ts`](shared/i18n/it.ts).
 
@@ -38,10 +38,8 @@ All’avvio, una migrazione SQLite versionata e transazionale copia i record leg
 
 ## Design system
 
-- Apri [Design System](http://localhost:8443/design-system.html) per vedere palette e componenti e provare i tre layout della chat su desktop e telefono. Il canvas usa dati dimostrativi isolati: non è la PWA autenticata e non persiste le modifiche.
-- [`tokens.css`](web/src/design-system/tokens.css) definisce la palette chiara/scura per ruolo, le famiglie e la scala tipografica, la griglia di spaziatura, i raggi e le misure dei controlli. Riusa le classi Tailwind collegate ai token, ad esempio `bg-sidebar`, `text-muted-foreground`, `rounded-lg` e `p-4`.
-- [`Text`](web/src/design-system/typography.tsx) separa l’elemento semantico (`as`) dallo stile (`variant`, `tone`); [`Flow`](web/src/design-system/flow.tsx) gestisce righe e colonne con `direction`, `gap`, `align` e `justify`.
-- I componenti shadcn sono in [`components/ui`](web/src/components/ui). In [`Button`](web/src/components/ui/button.tsx), `variant` definisce l’aspetto, `size` l’altezza e la scala di testo/icona (`sm`, `md`, `lg`), `layout` la disposizione (`inline`, `icon`, `stacked`).
+- Apri [Design System](http://localhost:8443/design-system.html) per provare gli stessi [componenti](web/src/design-system/components.tsx) della PWA con dati dimostrativi. Scala tipografica, spazi, raggi, misure e alias semantici sono in [`tokens.css`](web/src/design-system/tokens.css).
+- Per aggiungere un tema, inserisci una voce in [`themes.ts`](web/src/design-system/themes.ts) con un ID in kebab-case (`system` è riservato), un’etichetta, lo schema (`light`/`dark`) e i colori richiesti da `ThemeColors`. Puoi anche impostare `fontFamily` e `spacingScale` per cambiare carattere e densità. CSS, selettore e campioni del catalogo derivano dal registro. Controlla il contrasto di testo, primario, bordi e stati sulla nuova superficie; `systemThemes` definisce i temi usati seguendo le preferenze del dispositivo.
 
 ## Rete e inferenza
 

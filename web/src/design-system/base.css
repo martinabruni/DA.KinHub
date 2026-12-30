@@ -1,0 +1,34 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+:root { background: var(--color-surface); color: var(--color-text); font: var(--type-body); }
+body { margin: 0; }
+h1, h2, h3, p, ul { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+a { color: var(--color-primary); }
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.type-title { font: var(--type-title); }
+.type-section { font: var(--type-section); }
+.type-body { font: var(--type-body); }
+.type-caption { font: var(--type-caption); }
+.muted { color: var(--color-muted); }
+
+.sr-only {
+  position: absolute;
+  inline-size: var(--stroke-default);
+  block-size: var(--stroke-default);
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-standard: 0ms; }
+}
