@@ -67,6 +67,7 @@ const entraEnvironment = z.object({
   }
 });
 
+export const defaultChatContextTokens = 1_200;
 const modelEnvironment = z.object({
   MODEL_BASE_URL: z.url().transform((value) => new URL(value)).refine((url) =>
     ['http:', 'https:'].includes(url.protocol) &&
@@ -76,6 +77,7 @@ const modelEnvironment = z.object({
   ).transform((url) => new URL('/v1', url).href).prefault('http://127.0.0.1:11434/v1'),
   MODEL_NAME: envValue.default('qwen3:1.7b'),
   MODEL_TIMEOUT_MS: z.coerce.number().int().min(1000).max(180_000).default(60_000),
+  CHAT_CONTEXT_TOKENS: z.coerce.number().int().min(128).max(65_536).default(defaultChatContextTokens),
 });
 
 const serverEnvironment = storageEnvironment.extend({

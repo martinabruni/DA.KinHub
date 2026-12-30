@@ -47,6 +47,12 @@ export function openStore(path: string) {
     created_at TEXT NOT NULL
   )`)
   db.run(sql`CREATE INDEX IF NOT EXISTS chat_turns_chat_id ON chat_turns(chat_id, id)`)
+  db.run(sql`CREATE TABLE IF NOT EXISTS chat_turn_requests (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    turn_id INTEGER REFERENCES chat_turns(id) ON DELETE CASCADE,
+    PRIMARY KEY (chat_id, request_id)
+  )`)
   try {
   db.transaction((tx) => {
     tx.run(sql`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL)`)

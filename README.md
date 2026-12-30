@@ -53,6 +53,12 @@ llama-server -m /percorso/modello.gguf --alias qwen3:1.7b --jinja --host 127.0.0
 
 Il modello deve supportare il tool calling. KinHub invia la domanda e le definizioni scoperte tramite MCP come metadati degli strumenti, quindi esegue le chiamate autorizzate e restituisce i risultati al modello come messaggi `role: "tool"` con il rispettivo `tool_call_id`. Se llama.cpp restituisce la chiamata come oggetto JSON in `content`, KinHub la valida e le assegna un ID prima di invocare MCP. Il modello formula la risposta finale. Le credenziali rimangono tra Chat API e MCP.
 
+`CHAT_CONTEXT_TOKENS` (default `1200`) è il budget **netto** per la cronologia della sessione più il nuovo messaggio. KinHub non dispone del tokenizer del runtime: per ogni messaggio stima un token per byte UTF-8 più 16 per ruolo e delimitatori. È una stima prudenziale per Qwen3 e tokenizer con fallback a byte. Se l’invio supera il budget, l’API risponde con `CHAT_CONTEXT_LIMIT` prima di invocare il modello o salvare il turno. La cronologia resta leggibile e l’utente può continuare in una nuova chat.
+
+Dimensiona il budget netto rispetto al contesto **effettivo** allocato dal runtime. Per il catalogo MCP di KinHub e il budget di default, usa almeno 8192 token come punto di partenza: il resto della finestra serve al prompt di sistema, agli schemi MCP, ai risultati degli strumenti e a un massimo di 1024 token di generazione per chiamata. Risultati MCP particolarmente grandi possono richiedere più spazio. Per Ollama controlla `context_length` in `GET /api/ps` quando il modello è caricato; usa `OLLAMA_CONTEXT_LENGTH` sul servizio Ollama o `num_ctx` nel Modelfile. L’API compatibile OpenAI non cambia la finestra del modello.
+
+L’istanza KinHub serve un turno alla volta per sessione e restituisce `CHAT_BUSY` agli invii concorrenti. Per riprovare un invio usa lo stesso `requestId`: l’API restituisce il turno già salvato oppure, se uno strumento di scrittura potrebbe essere stato eseguito senza conferma, risponde con `TURN_UNCONFIRMED`.
+
 ## Configurazione Microsoft Entra External ID
 
 `AUTH_STRATEGY` può essere omesso o impostato a `entra`; ogni altro valore, incluso `local`, viene rifiutato. La Chat API valida il token della PWA e usa il flusso On-Behalf-Of per ottenere la credenziale MCP.

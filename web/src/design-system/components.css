@@ -164,9 +164,9 @@
   color: var(--bubble-user-fg);
 }
 
-.notice[data-tone="error"] { --notice-accent: var(--color-error); }
-.notice[data-tone="warning"] { --notice-accent: var(--color-warning); }
-.notice[data-tone="success"], .countdown-toast { --notice-accent: var(--color-success); }
+[data-tone="error"] { --notice-accent: var(--color-error); }
+[data-tone="warning"] { --notice-accent: var(--color-warning); }
+[data-tone="success"] { --notice-accent: var(--color-success); }
 .notice {
   display: flex;
   align-items: start;
@@ -200,7 +200,7 @@
   border-radius: inherit;
   background: var(--notice-accent);
   transform-origin: left;
-  animation: countdown var(--motion-toast) steps(3, end) forwards;
+  animation: countdown var(--motion-toast) linear forwards;
 }
 .countdown-toast:hover .countdown-track > span,
 .countdown-toast:focus-within .countdown-track > span { animation-play-state: paused; }
@@ -218,8 +218,10 @@
   color: var(--color-text);
   box-shadow: inset 0 0 0 var(--stroke-default) var(--color-border);
 }
-.modal[open] { animation: reveal var(--motion-fast) ease-out; }
-@keyframes reveal { from { opacity: 0; } }
+.modal[open], .countdown-toast, .session-row, .bubble {
+  animation: enter-surface var(--motion-fast) var(--motion-ease-out);
+}
+@keyframes enter-surface { from { translate: 0 var(--motion-distance); } }
 .modal::backdrop { background: var(--color-overlay); }
 .modal-content, .modal-form { display: grid; gap: var(--space-3); min-inline-size: 0; }
 .modal-content { padding: var(--space-4); overflow-wrap: anywhere; }
@@ -230,7 +232,7 @@
   gap: var(--space-2);
 }
 .modal[data-placement="account"] {
-  inset: auto calc(max(var(--screen-end), (100vi - var(--layout-max)) / 2 + var(--screen-inset)) + var(--account-menu-gutter, 0px))
+  inset: auto var(--screen-end)
     calc(var(--screen-bottom) + var(--size-control) + 2 * var(--composer-gap)) auto;
   inline-size: min(var(--account-width), calc(100% - 2 * var(--screen-inset)));
   max-block-size: calc(100dvb - var(--screen-top) - var(--screen-bottom) - var(--size-control) - 2 * var(--composer-gap));
@@ -238,6 +240,7 @@
   border-radius: var(--radius-md);
 }
 .modal[data-placement="account"] .modal-content { gap: 0; padding: var(--space-2); }
+.account-theme { padding: var(--space-2) var(--space-3); }
 .action-row > span { flex: 1; }
 .action-row[data-danger] { color: var(--color-error); }
 .management {
@@ -299,7 +302,9 @@
 @media (prefers-reduced-motion: reduce) {
   .sending .icon { animation: none; }
   .countdown-track { visibility: hidden; }
+  .countdown-track > span { animation-name: toast-expiry; }
 }
+@keyframes toast-expiry { to { visibility: hidden; } }
 
 @media (forced-colors: active) {
   .button[data-variant="primary"], .button[data-variant="danger"] { border-color: ButtonText; }

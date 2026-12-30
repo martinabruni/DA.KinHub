@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { estimateChatMessage, exceedsChatContext } from "../../shared/chat-context";
 import type { ChatDetail, ChatProfile, ChatSummary } from "../../shared/conversations";
 import { messages } from "../../shared/i18n";
 import { initializeAuth, LoginError, SessionExpired } from "./auth";
@@ -6,10 +7,11 @@ import { ConversationFailure, conversationsApi } from "./conversation-api";
 import type { ChatSettings } from "./kinhub-overlays";
 
 type Auth = Awaited<ReturnType<typeof initializeAuth>>;
-type View = { kind: "sessions" } | { kind: "draft"; settings: ChatSettings } | { kind: "chat"; id: string };
+type View = { kind: "sessions" | "draft" } | { kind: "chat"; id: string };
 type FailedTurn = { id: number; after?: string; text: string; error: string };
 const { clientErrors } = messages;
 const initialSettings: ChatSettings = { title: "Nuova chat", topic: "lists" };
+const draftKey = (userId: string) => `kinhub.draft:${userId}`;
 
 function errorText(error: unknown) {
   return error instanceof ConversationFailure ? error.message : clientErrors.network;
@@ -21,27 +23,30 @@ export function useKinHub() {
   const [starting, setStarting] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [profile, setProfile] = useState<ChatProfile>();
+  const [profile, setProfile] = useState<ChatProfile & { contextLimit: number }>();
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [listError, setListError] = useState("");
   const [listAttempt, setListAttempt] = useState(0);
-  const [view, setView] = useState<View>({ kind: "sessions" });
+  const [view, setView] = useState<View>({ kind: "draft" });
   const [focusVersion, setFocusVersion] = useState(0);
   const [chat, setChat] = useState<ChatDetail>();
   const [loadingChat, setLoadingChat] = useState(false);
   const [detailError, setDetailError] = useState("");
-  const [draft, setDraft] = useState("");
+  const [newText, setNewText] = useState("");
+  const [draftSettings, setDraftSettings] = useState(initialSettings);
+  const [chatDrafts, setChatDrafts] = useState<Record<string, string>>({});
   const [sending, setSending] = useState<{ text: string; target: View }>();
   const [failures, setFailures] = useState<FailedTurn[]>([]);
-  const [toast, setToast] = useState<{ key: number; text: string }>();
+  const [toast, setToast] = useState<{ key: number; text: string; tone: "success" | "warning" }>();
 
   const authInit = useRef<ReturnType<typeof initializeAuth>>(undefined);
   const generation = useRef(0);
   const detailRequest = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const currentView = useRef(view);
-  const afterSignIn = useRef(false);
+  const retryRequests = useRef(new Map<string, Map<string, string>>());
+  const draftOwner = useRef<string>(undefined);
   const unconfirmedChats = useRef(new Set<string>());
   const toastSequence = useRef(0);
   const attemptSequence = useRef(0);
@@ -50,7 +55,11 @@ export function useKinHub() {
     let active = true;
     authInit.current ??= initializeAuth();
     void authInit.current.then((client) => {
-      if (active) { setAuth(client); setAccount(client.current); }
+      if (active) {
+        setAuth(client);
+        setAccount(client.current);
+        if (client.redirectFailed) setAuthError(clientErrors.signIn);
+      }
     }).catch(() => { if (active) setAuthError(clientErrors.startup); })
       .finally(() => { if (active) setStarting(false); });
     return () => {
@@ -73,9 +82,7 @@ export function useKinHub() {
     setChat(undefined);
     setLoadingChat(false);
     setDetailError("");
-    setDraft("");
     setFailures([]);
-    setToast(undefined);
   }
 
   function clearSession() {
@@ -83,13 +90,18 @@ export function useKinHub() {
     operation.current?.abort();
     operation.current = null;
     unconfirmedChats.current.clear();
-    afterSignIn.current = false;
+    retryRequests.current.clear();
     setSending(undefined);
     setProfile(undefined);
     setChats([]);
     setLoaded(false);
     setListError("");
-    navigate({ kind: "sessions" });
+    draftOwner.current = undefined;
+    setNewText("");
+    setChatDrafts({});
+    setDraftSettings(initialSettings);
+    setToast(undefined);
+    navigate({ kind: "draft" });
     setAccount(null);
   }
 
@@ -113,11 +125,14 @@ export function useKinHub() {
           conversationsApi.list(headers, controller.signal),
         ]);
         if (controller.signal.aborted || sessionGeneration !== generation.current) return;
+        if (draftOwner.current !== me.user.id) {
+          draftOwner.current = me.user.id;
+          try { setNewText(sessionStorage.getItem(draftKey(me.user.id)) ?? ""); }
+          catch { /* The in-memory draft still works when storage is unavailable. */ }
+        }
         setProfile(me);
         setChats(list);
         setLoaded(true);
-        if (afterSignIn.current || !list.length) navigate({ kind: "draft", settings: initialSettings });
-        afterSignIn.current = false;
       } catch (error) {
         if (controller.signal.aborted || sessionGeneration !== generation.current) return;
         if (error instanceof SessionExpired) expire();
@@ -132,9 +147,7 @@ export function useKinHub() {
     setAuthBusy(true);
     setAuthError("");
     try {
-      const session = await auth.login();
-      afterSignIn.current = true;
-      setAccount(session);
+      await auth.login();
     } catch (error) {
       if (error instanceof LoginError) setAuthError(error.message);
       else if (!(error instanceof Error && error.name === "BrowserAuthError" && error.message.includes("user_cancelled"))) {
@@ -147,6 +160,7 @@ export function useKinHub() {
     if (!account || authBusy) return;
     setAuthBusy(true);
     setAuthError("");
+    updateNewText("");
     clearSession();
     try { await account.logout(); }
     catch (error) { setAuthError(error instanceof LoginError ? error.message : clientErrors.signOut); }
@@ -154,7 +168,7 @@ export function useKinHub() {
   }
 
   function startDraft() {
-    if (loaded) navigate({ kind: "draft", settings: initialSettings });
+    if (currentView.current.kind !== "draft") navigate({ kind: "draft" });
   }
 
   function backToSessions() {
@@ -182,23 +196,49 @@ export function useKinHub() {
     }
   }
 
-  function notify(text: string) {
-    setToast({ key: ++toastSequence.current, text });
+  function notify(text: string, tone: "success" | "warning" = "success") {
+    setToast({ key: ++toastSequence.current, text, tone });
   }
 
   function confirmFirstSend(id: string) {
     if (unconfirmedChats.current.delete(id)) notify("Chat creata");
   }
 
+  function updateNewText(text: string) {
+    setNewText(text);
+    if (!draftOwner.current) return;
+    try {
+      const key = draftKey(draftOwner.current);
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch { /* The in-memory draft is already updated. */ }
+  }
+
+  function updateChatText(id: string, text: string) {
+    setChatDrafts((drafts) => ({ ...drafts, [id]: text }));
+  }
+
+  const draft = view.kind === "chat" ? chatDrafts[view.id] ?? "" : newText;
+  const setDraft = (text: string) => view.kind === "chat" ? updateChatText(view.id, text) : updateNewText(text);
+  const context = view.kind === "chat" ? chat?.context : profile && { limit: profile.contextLimit, used: 0 };
+  const contextFull = context && exceedsChatContext(context, "a");
+  const draftTooLong = Boolean(context && draft.trim() && exceedsChatContext(context, draft));
+  const contextWarning = contextFull ? messages.apiErrors.CHAT_CONTEXT_LIMIT :
+    draftTooLong ? "Il messaggio supera il contesto disponibile. Accorcialo o continua in una nuova chat." : undefined;
+
+  function continueInNewChat() {
+    if (!newText && draft) updateNewText(draft);
+    startDraft();
+  }
+
   async function send() {
     const question = draft.trim();
-    if (!question || question.length > 2000 || !account || operation.current ||
-      (view.kind !== "draft" && !chat?.isOwned)) return;
+    if (!question || question.length > 2000 || !account || operation.current || !context ||
+      exceedsChatContext(context, question) || (view.kind === "chat" && !chat?.isOwned)) return;
     const controller = new AbortController();
     operation.current = controller;
     setSending({ text: question, target: view });
     setDraft("");
-    setToast(undefined);
     const attemptId = ++attemptSequence.current;
     let selected = chat;
 
@@ -213,8 +253,8 @@ export function useKinHub() {
 
     try {
       const headers = await account.headers();
-      if (view.kind === "draft") {
-        selected = await conversationsApi.create(view.settings, headers, controller.signal);
+      if (view.kind !== "chat") {
+        selected = await conversationsApi.create(draftSettings, headers, controller.signal);
         if (controller.signal.aborted) return;
         const created = selected;
         unconfirmedChats.current.add(created.id);
@@ -223,44 +263,56 @@ export function useKinHub() {
         if (currentView.current === view) {
           showView(target);
           setChat(created);
+          setDraftSettings(initialSettings);
         }
         setSending({ text: question, target });
       }
       if (!selected || controller.signal.aborted) return;
-      const { messages: confirmed } = await conversationsApi.send(selected.id, question, headers, controller.signal);
-      if (controller.signal.aborted) return;
-      const updatedAt = confirmed.at(-1)?.createdAt ?? selected.updatedAt;
       const selectedId = selected.id;
+      const retries = retryRequests.current.get(selectedId) ?? new Map<string, string>();
+      const requestId = retries.get(question) ?? crypto.randomUUID();
+      retries.set(question, requestId);
+      retryRequests.current.set(selectedId, retries);
+      const submit = () => conversationsApi.send(selectedId, question, requestId, headers, controller.signal);
+      const { messages: confirmed, context } = await submit().catch((error: unknown) => {
+        if (controller.signal.aborted || error instanceof ConversationFailure || error instanceof SessionExpired) throw error;
+        // A transport failure may hide a successful write. Reuse the same request ID.
+        return submit();
+      });
+      if (controller.signal.aborted) return;
+      retries.delete(question);
+      if (!retries.size) retryRequests.current.delete(selectedId);
+      const updatedAt = confirmed.at(-1)?.createdAt ?? selected.updatedAt;
       const existing = new Set(selected.messages.map(({ id }) => id));
       const messages = [...selected.messages, ...confirmed.filter(({ id }) => !existing.has(id))];
-      showDetail({ ...selected, updatedAt, messages });
+      showDetail({ ...selected, updatedAt, messages, context });
       setChats((list) => list.map((item) => item.id === selectedId ? { ...item, updatedAt } : item));
       confirmFirstSend(selectedId);
+      if (messages.reduce((total, { text }) => total + estimateChatMessage(text), 0) !== context.used) {
+        // Another tab may have sent a turn since this tab last loaded the transcript.
+        const fresh = await conversationsApi.detail(selectedId, headers, controller.signal).catch(() => undefined);
+        if (fresh && !controller.signal.aborted) showDetail(fresh);
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof SessionExpired) { expire(); return; }
+      const overLimit = error instanceof ConversationFailure && error.code === "CHAT_CONTEXT_LIMIT";
+      if (selected && overLimit && error.context) showDetail({ ...selected, context: error.context });
       if (selected) {
-        // Creation and sending use separate endpoints. Reconcile a lost send response
-        // before restoring the composer so retrying does not duplicate a confirmed turn.
         try {
           const fresh = await conversationsApi.detail(selected.id, await account.headers(), controller.signal);
           if (controller.signal.aborted) return;
           showDetail(fresh);
-          const existing = new Set(selected.messages.map(({ id }) => id));
-          if (fresh.messages.some(({ id, author, text }) => !existing.has(id) && author === "user" && text === question)) {
-            setChats((list) => list.map((item) => item.id === fresh.id ? fresh : item));
-            confirmFirstSend(fresh.id);
-            return;
-          }
         } catch (recoveryError) {
           if (controller.signal.aborted) return;
           if (recoveryError instanceof SessionExpired) { expire(); return; }
         }
       }
+      if (selected) updateChatText(selected.id, question);
+      else updateNewText(question);
       const current = currentView.current;
       if (selected ? current.kind === "chat" && current.id === selected.id : current === view) {
-        setDraft(question);
-        setFailures((turns) => [...turns, {
+        if (!overLimit) setFailures((turns) => [...turns, {
           id: attemptId, after: selected?.messages.at(-1)?.id, text: question, error: errorText(error),
         }]);
       }
@@ -275,8 +327,8 @@ export function useKinHub() {
   async function save(kind: "settings" | "share" | "delete", settings: ChatSettings, recipients: string[]) {
     const title = settings.title.trim();
     if (kind === "settings" && !title) throw new Error("Inserisci un titolo valido per la chat.");
-    if (view.kind === "draft" && kind === "settings") {
-      showView({ ...view, settings: { ...settings, title } });
+    if (view.kind !== "chat" && kind === "settings") {
+      setDraftSettings({ ...settings, title });
       return true;
     }
     if (!account || !chat?.isOwned || operation.current) return false;
@@ -288,8 +340,10 @@ export function useKinHub() {
         await conversationsApi.delete(chat.id, headers, controller.signal);
         if (controller.signal.aborted) return false;
         unconfirmedChats.current.delete(chat.id);
+        retryRequests.current.delete(chat.id);
+        updateChatText(chat.id, "");
         setChats((list) => list.filter(({ id }) => id !== chat.id));
-        navigate({ kind: "sessions" });
+        navigate({ kind: "draft" });
         notify("Chat eliminata");
       } else {
         const input = kind === "settings" ? { title, topic: settings.topic } : { sharedWithIds: recipients };
@@ -315,7 +369,9 @@ export function useKinHub() {
   return {
     auth, account, starting, authBusy, authError, signIn, signOut,
     profile, chats, loaded, listError, retryList: () => setListAttempt((attempt) => attempt + 1),
-    view, focusVersion, chat, loadingChat, detailError, openChat, startDraft, backToSessions,
-    draft, setDraft, pending, sending: Boolean(sending), failures, send, save, toast, dismissToast: () => setToast(undefined),
+    view, focusVersion, chat, loadingChat, detailError, openChat, startDraft, backToSessions, continueInNewChat,
+    draft, setDraft, draftSettings, contextWarning, sendBlocked: Boolean(contextFull || draftTooLong || !context),
+    pending, sending: Boolean(sending), failures, send, save, toast, notify,
+    dismissToast: (key: number) => setToast((current) => current?.key === key ? undefined : current),
   };
 }

@@ -17,8 +17,8 @@
       import { initializeTheme } from "./src/design-system/theme-preference";
 
       initializeTheme();
-      broadcastResponseToMainFrame().catch((error) => {
-        console.error(error);
+      broadcastResponseToMainFrame().catch(() => {
+        console.error("Microsoft authentication callback could not be completed.");
       });
     </script>
   </body>

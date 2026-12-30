@@ -1,8 +1,13 @@
-import type { ChatDetail, ChatProfile, ChatSummary, CreateChat, UpdateChat } from "../../shared/conversations";
+import type { ChatContext } from "../../shared/chat-context";
+import type { ChatDetail, ChatProfile, ChatSummary, CreateChat, SentTurn, UpdateChat } from "../../shared/conversations";
 import { messages } from "../../shared/i18n";
 import { SessionExpired } from "./auth";
 
-export class ConversationFailure extends Error {}
+export class ConversationFailure extends Error {
+  constructor(message: string, readonly code?: keyof typeof messages.apiErrors, readonly context?: ChatContext) {
+    super(message);
+  }
+}
 
 async function request<T>(
   path: string,
@@ -21,9 +26,9 @@ async function request<T>(
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const code = body?.error?.code as keyof typeof messages.apiErrors | undefined;
-    throw new ConversationFailure(code && code in messages.apiErrors
+    throw new ConversationFailure(code && Object.hasOwn(messages.apiErrors, code)
       ? messages.apiErrors[code]
-      : messages.clientErrors.request);
+      : messages.clientErrors.request, code, body?.context);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -31,7 +36,7 @@ async function request<T>(
 
 export const conversationsApi = {
   profile: (headers: Record<string, string>, signal?: AbortSignal) =>
-    request<ChatProfile>("/api/me", headers, signal),
+    request<ChatProfile & { contextLimit: number }>("/api/me", headers, signal),
   list: async (headers: Record<string, string>, signal?: AbortSignal) =>
     (await request<{ chats: ChatSummary[] }>("/api/chats", headers, signal)).chats,
   detail: (id: string, headers: Record<string, string>, signal?: AbortSignal) =>
@@ -42,7 +47,7 @@ export const conversationsApi = {
     request<ChatSummary>(`/api/chats/${encodeURIComponent(id)}`, headers, signal, { method: "PATCH", body: JSON.stringify(input) }),
   delete: (id: string, headers: Record<string, string>, signal?: AbortSignal) =>
     request<void>(`/api/chats/${encodeURIComponent(id)}`, headers, signal, { method: "DELETE" }),
-  send: (id: string, message: string, headers: Record<string, string>, signal: AbortSignal) =>
-    request<{ answer: string; messages: ChatDetail["messages"] }>(`/api/chats/${encodeURIComponent(id)}/messages`,
-      headers, signal, { method: "POST", body: JSON.stringify({ message }) }),
+  send: (id: string, message: string, requestId: string, headers: Record<string, string>, signal: AbortSignal) =>
+    request<SentTurn>(`/api/chats/${encodeURIComponent(id)}/messages`,
+      headers, signal, { method: "POST", body: JSON.stringify({ message, requestId }) }),
 };

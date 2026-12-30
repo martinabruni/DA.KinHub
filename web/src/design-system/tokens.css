@@ -27,6 +27,8 @@
   --motion-standard: 240ms;
   --motion-toast: 2160ms;
   --motion-spin: 900ms;
+  --motion-ease-out: ease-out;
+  --motion-distance: var(--space-1);
 
   --font-ui: var(--theme-font-family, "Inter Variable", Inter, system-ui, sans-serif);
   --font-code: ui-monospace, monospace;
@@ -44,9 +46,7 @@
   --screen-end: max(var(--screen-inset), env(safe-area-inset-right));
   --screen-top: max(var(--screen-inset), env(safe-area-inset-top));
   --screen-bottom: max(var(--screen-inset), env(safe-area-inset-bottom));
-  --layout-max: 80rem;
   --layout-side: 19rem;
-  --thread-max: 46rem;
   --sign-in-max: 22.5rem;
   --heading-size: calc(var(--size-control) + 2 * var(--space-1));
   --composer-gap: var(--space-2);
@@ -55,6 +55,7 @@
   --bubble-assistant: 15.5rem;
   --notice-max: 19rem;
   --toast-width: 14.5rem;
+  --toast-layer: 1;
   --account-width: 14.25rem;
   --dialog-width: 19.5rem;
   --dialog-inset: calc(var(--space-4) + var(--space-2));
@@ -67,10 +68,9 @@
   --workspace-columns: minmax(0, 1fr);
   --workspace-gap: 0;
   --sessions-when-chat: none;
-  --idle-pane-display: none;
+  --thread-when-sessions: none;
   --sessions-end-pad: 0;
   --sessions-end-stroke: 0;
-  --workspace-rail: 0px;
 }
 
 /* Media queries cannot read custom properties. Set all desktop layout aliases at this breakpoint. */
@@ -79,10 +79,11 @@
     --workspace-columns: var(--layout-side) minmax(0, 1fr);
     --workspace-gap: var(--space-4);
     --sessions-when-chat: flex;
-    --idle-pane-display: flex;
+    --thread-when-sessions: flex;
     --sessions-end-pad: var(--space-4);
     --sessions-end-stroke: var(--stroke-default);
-    --workspace-rail: calc(var(--layout-side) + var(--workspace-gap));
+    --bubble-user: 52ch;
+    --bubble-assistant: 65ch;
   }
 }
 

@@ -8,7 +8,7 @@ type Session = {
   expire?(): void;
 };
 
-type ClientAuth = { current: Session | null; login(): Promise<Session> };
+type ClientAuth = { current: Session | null; login(): Promise<void>; redirectFailed: boolean };
 type ApiConfig = { strategy: "entra"; tenantId: string; authority?: string; clientId: string; chatScope: string };
 
 export class SessionExpired extends Error {}
@@ -30,7 +30,11 @@ async function entraAuth(config: ApiConfig): Promise<ClientAuth> {
   });
   const scopes = [config.chatScope];
   await app.initialize();
-  const result = await app.handleRedirectPromise();
+  let redirectFailed = false;
+  const result = await app.handleRedirectPromise().catch(() => {
+    redirectFailed = true;
+    return null;
+  });
   const current = result?.account ?? app.getActiveAccount();
 
   function session(account: AccountInfo): Session {
@@ -48,11 +52,11 @@ async function entraAuth(config: ApiConfig): Promise<ClientAuth> {
         }
       },
       async logout() {
-        app.setActiveAccount(null);
         try {
-          await app.logoutPopup({ account, postLogoutRedirectUri: `${window.location.origin}/` });
+          await app.logoutRedirect({ account });
         } catch {
           await app.clearCache({ account }).catch(() => undefined);
+          app.setActiveAccount(null);
           throw new LoginError(messages.clientErrors.entraSignOut);
         }
       },
@@ -61,9 +65,9 @@ async function entraAuth(config: ApiConfig): Promise<ClientAuth> {
 
   return {
     current: current ? session(current) : null,
+    redirectFailed,
     async login() {
-      const result = await app.loginPopup({ scopes, prompt: "select_account" });
-      return session(result.account);
+      await app.loginRedirect({ scopes, prompt: "select_account" });
     },
   };
 }

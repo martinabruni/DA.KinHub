@@ -49,7 +49,7 @@ export function SessionRow({ title, topic, detail, selected, onClick }: {
   </button>;
 }
 
-export function Composer({ value, onChange, onSend, onSettings, account, sending = false, blocked = false }: {
+export function Composer({ value, onChange, onSend, onSettings, account, sending = false, blocked = false, sendBlocked = false, descriptionId }: {
   value: string;
   onChange(value: string): void;
   onSend(): void;
@@ -57,18 +57,20 @@ export function Composer({ value, onChange, onSend, onSettings, account, sending
   account: ReactNode;
   sending?: boolean;
   blocked?: boolean;
+  sendBlocked?: boolean;
+  descriptionId?: string;
 }) {
   const id = useId();
   return <div className="composer">
     <form className="composer-field" onSubmit={(event) => {
       event.preventDefault();
-      if (value.trim() && !sending && !blocked) onSend();
+      if (value.trim() && !sending && !blocked && !sendBlocked) onSend();
     }}>
       <div className="composer-input">
         <label htmlFor={id}><span className="sr-only">Scrivi un messaggio</span></label>
         <div className="composer-text">
           <div className="composer-text-sizer" aria-hidden="true">{value}{"\u200b"}</div>
-          <textarea id={id} rows={1} placeholder="Scrivi…" maxLength={2000}
+          <textarea id={id} rows={1} placeholder="Scrivi…" maxLength={2000} aria-describedby={descriptionId}
             value={value} onChange={(event) => onChange(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -83,7 +85,7 @@ export function Composer({ value, onChange, onSend, onSettings, account, sending
           aria-haspopup="dialog" disabled={sending || blocked} onClick={onSettings} />}
         <Button type="submit" className={sending ? "sending" : undefined} icon={sending ? "spinner" : "send"}
           variant={sending || value.trim() ? "primary" : "outline"} aria-label={sending ? "Invio in corso" : "Invia messaggio"}
-          disabled={sending || blocked || !value.trim()} />
+          disabled={sending || blocked || sendBlocked || !value.trim()} />
       </div>
     </form>
     {account}
@@ -108,11 +110,16 @@ export function Notice({ tone, children }: { tone: Tone; children: ReactNode }) 
   </div>;
 }
 
-export function CountdownToast({ children, onDismiss }: { children: string; onDismiss(): void }) {
-  return <div className="countdown-toast">
-    <span className="sr-only" role="status">{children}</span>
-    <button className="notice" data-tone="success" type="button" aria-label={`${children} · Chiudi notifica`} onClick={onDismiss}>
-      <Icon name="success" />{children}
+export function CountdownToast({ children, tone = "success", announce = true, onDismiss }: {
+  children: string;
+  tone?: Tone;
+  announce?: boolean;
+  onDismiss(): void;
+}) {
+  return <div className="countdown-toast" data-tone={tone}>
+    {announce && <span className="sr-only" role="status">{children}</span>}
+    <button className="notice" data-tone={tone} type="button" aria-label={`${children} · Chiudi notifica`} onClick={onDismiss}>
+      <Icon name={tone} />{children}
     </button>
     <span className="countdown-track" aria-hidden="true"><span onAnimationEnd={onDismiss} /></span>
   </div>;

@@ -19,13 +19,7 @@ export function AccountMenu({ name, onDismiss, onSignOut, onSettings }: {
       quickTheme.apply();
       onDismiss();
     }}>Tema {quickTheme.label.toLocaleLowerCase("it")}</ActionRow>
-  </Modal>;
-}
-
-export function AccountSettings({ name, onDismiss }: { name: string; onDismiss(): void }) {
-  return <Modal title="Impostazioni account" onDismiss={onDismiss}>
-    <p>{name}</p>
-    <ThemePicker />
+    <div className="account-theme"><ThemePicker /></div>
   </Modal>;
 }
 
@@ -55,8 +49,7 @@ export function SettingsForm({ value, onChange, onShare, onDelete, onSave, busy,
   </form>;
 }
 
-export function ShareForm({ title, members, recipients, onChange, onBack, onSave, busy, error }: {
-  title: string;
+export function ShareForm({ members, recipients, onChange, onBack, onSave, busy, error }: {
   members: ChatPerson[];
   recipients: string[];
   onChange(value: string[]): void;
@@ -66,7 +59,6 @@ export function ShareForm({ title, members, recipients, onChange, onBack, onSave
   error: string;
 }) {
   return <form className="modal-form" onSubmit={onSave}>
-    <p>Scegli chi può leggere tutta la cronologia di «{title}».</p>
     <fieldset className="field" disabled={busy}>
       <legend>Membri della famiglia</legend>
       {members.length ? members.map(({ id, name }) => <label className="sharing-row" key={id}>

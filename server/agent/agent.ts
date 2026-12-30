@@ -10,6 +10,7 @@ type AgentRun = {
   signal?: AbortSignal;
   onProgress?(progress: ChatProgress): void;
   context?: readonly { role: "user" | "assistant"; content: string }[];
+  beforeToolWrite?(): void;
 };
 export type ChatAgent = {
   answer(message: string, mcpToken: string, run?: AgentRun): Promise<string>;
@@ -58,6 +59,8 @@ type ModelMessage =
 type CallTool = (selection: ToolSelection) => Promise<unknown>;
 
 const maxToolRounds = 3;
+const maxOutputTokens = 1_024;
+const readOnlyTools = new Set(["resolve_list", "list_lists", "list_items", "list_share_recipients", "list_family_members"]);
 const listTargetTools = new Set([
   "list_items", "list_share_recipients", "rename_list", "delete_list", "create_item",
   "update_item", "delete_item", "share_list", "revoke_list_share",
@@ -272,19 +275,9 @@ async function answerWithModel(
   let validator: AjvJsonSchemaValidator | undefined;
   const history: ModelMessage[] = [
     { role: "system", content: modelInstructions },
+    ...(run.context ?? []),
+    { role: "user", content: message },
   ];
-  let contextBudget = 6_000;
-  const recentContext: ModelMessage[] = [];
-  for (const entry of (run.context ?? []).slice(-10).reverse()) {
-    const length = Math.min(1_200, entry.content.length);
-    if (length > contextBudget) break;
-    const content = entry.content.slice(-length);
-    if (!content) continue;
-    recentContext.push({ role: entry.role, content });
-    contextBudget -= content.length;
-    if (contextBudget <= 0) break;
-  }
-  history.push(...recentContext.reverse());
   const seenIds = new Set<string>();
   const resolvedListIds = new Set<string>();
   const createdListIds = new Set<string>();
@@ -315,7 +308,6 @@ async function answerWithModel(
     });
     history.push({ role: "tool", tool_call_id: resolveCallId, content: JSON.stringify(result) });
   }
-  history.push({ role: "user", content: message });
   const signal = withTimeout(Math.max(1, options.modelTimeoutMs), run.signal);
   const url = `${options.modelBaseUrl.replace(/\/+$/, "")}/chat/completions`;
 
@@ -330,6 +322,7 @@ async function answerWithModel(
           model: options.model,
           stream: false,
           temperature: 0,
+          max_tokens: maxOutputTokens,
           messages: history,
           ...(tools.length && { tools, tool_choice: round === maxToolRounds ? "none" : "auto" }),
         }),
@@ -529,6 +522,7 @@ export function createLocalAgent(options: {
           return mcp;
         };
         const callTool = async (mcp: Client, selection: ToolSelection) => {
+          if (!readOnlyTools.has(selection.name)) run.beforeToolWrite?.();
           const knownName = knownToolName.safeParse(selection.name);
           if (knownName.success) run.onProgress?.({ stage: "tool", tool: knownName.data });
           const invoked = await mcp.callTool(selection);

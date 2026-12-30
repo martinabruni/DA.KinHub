@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function setup({ alternateCatalog = false } = {}) {
+async function setup({ alternateCatalog = false, chatContextTokens = 1_200 } = {}) {
   const store = openStore(':memory:');
   cleanup.push(() => store.close());
   seedDemo(store, { tenantId, firstUserId, secondUserId });
@@ -127,6 +127,7 @@ async function setup({ alternateCatalog = false } = {}) {
   const exchangeToken = vi.fn(async (_token: string) => mcpToken);
   const chat = createChatApp({
     store,
+    chatContextTokens,
     auth: {
       publicConfig: { strategy: 'entra', tenantId, clientId: 'frontend', chatScope: 'api://chat/Chat.Access' },
       verifyChat,
@@ -366,7 +367,7 @@ describe('Chat API → agente → MCP', () => {
 
     expect(deniedCommand.statusCode).toBe(200);
     expect(app.modelRequests).toHaveLength(2);
-    expect(app.modelRequests[1].messages.at(-3)).toMatchObject({
+    expect(app.modelRequests[1].messages.at(-2)).toMatchObject({
       role: 'assistant',
       tool_calls: [expect.objectContaining({ function: expect.objectContaining({ name: 'resolve_list' }) })],
     });
@@ -398,6 +399,56 @@ describe('Chat API → agente → MCP', () => {
     expect(switched.statusCode).toBe(200);
     expect(app.store.db.get(sql`SELECT id FROM list_items WHERE list_id = 'vacation-list' AND text = 'Prenotare il treno'`)).toBeTruthy();
     expect(app.store.db.get(sql`SELECT id FROM list_items WHERE list_id IN ('demo-list-ada', 'duplicate-house') AND text = 'Prenotare il treno'`)).toBeUndefined();
+  });
+
+  it('invia al modello tutta la cronologia in ordine, una sola volta prima della nuova domanda', async () => {
+    const app = await setup({ chatContextTokens: 16_000 });
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const chatUrl = created.headers.location!;
+    const chatId = created.json().id;
+    const turns = Array.from({ length: 7 }, (_, index) => ({
+      question: `Domanda ${index}: ${'ü'.repeat(index === 0 ? 1_300 : 2)}`,
+      answer: `Risposta ${index}`,
+    }));
+    // Load persisted turns as they would be present in a database from before the cap.
+    for (const { question, answer } of turns) {
+      app.store.db.run(sql`INSERT INTO chat_turns (chat_id, question, answer, created_at)
+        VALUES (${chatId}, ${question}, ${answer}, '2026-01-01T10:00:00Z')`);
+    }
+    const message = 'Mostra le liste.';
+    const result = await app.chat.inject({ method: 'POST', url: `${chatUrl}/messages`, headers, payload: { message } });
+    expect(result.statusCode).toBe(200);
+    const [initial, followup] = app.modelRequests;
+    expect(initial.messages[0].role).toBe('system');
+    expect(initial.messages.slice(1)).toEqual([
+      ...turns.flatMap(({ question, answer }) => [
+        { role: 'user', content: question }, { role: 'assistant', content: answer },
+      ]),
+      { role: 'user', content: message },
+    ]);
+    expect(followup.messages.slice(0, -2)).toEqual(initial.messages);
+    expect(followup.messages.at(-1)?.role).toBe('tool');
+  });
+
+  it('non ripete una mutazione se il turno non ha potuto confermarla', async () => {
+    const app = await setup();
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const chatUrl = created.headers.location!;
+    app.setToolCalls([{
+      id: 'create_before_revocation', type: 'function',
+      function: { name: 'create_list', arguments: '{"name":"Lista da confermare"}' },
+    }]);
+    app.verifyChat.mockResolvedValueOnce({ tenantId, objectId: firstUserId })
+      .mockRejectedValueOnce(new AuthError('UNAUTHENTICATED'));
+    const payload = { message: 'Crea la lista Lista da confermare.', requestId: crypto.randomUUID() };
+    const send = () => app.chat.inject({ method: 'POST', url: `${chatUrl}/messages`, headers, payload });
+    expect((await send()).statusCode).toBe(401);
+    const retry = await send();
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json().error.code).toBe('TURN_UNCONFIRMED');
+    expect(app.store.db.all(sql`SELECT id FROM lists WHERE name = 'Lista da confermare'`)).toHaveLength(1);
+    expect(app.store.db.all(sql`SELECT id FROM chat_turns`)).toEqual([]);
+    expect(app.modelRequests).toHaveLength(2);
   });
 
   it('chiede un indizio quando la ricerca non trova liste accessibili', async () => {

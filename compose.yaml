@@ -17,6 +17,7 @@ services:
       ENTRA_MCP_SCOPE: ${ENTRA_MCP_SCOPE:-KinHub.Access}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-http://host.docker.internal:11434/v1}
       MODEL_NAME: ${MODEL_NAME:-qwen3:1.7b}
+      CHAT_CONTEXT_TOKENS: ${CHAT_CONTEXT_TOKENS:-1200}
       KINHUB_HOST: 0.0.0.0
       KINHUB_CONTAINER_BIND: "true"
       KINHUB_PORT: "8443"
