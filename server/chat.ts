@@ -15,6 +15,7 @@ import type { AuthStrategy } from './auth/factory.js';
 import { defaultChatContextTokens } from './config.js';
 import { ConversationError, conversationsFor } from './conversations.js';
 import type { Store } from './mcp/store.js';
+import { familyDomain, FamilyError, familyErrorStatus, registerFamilyRoutes } from './family.js';
 
 const requestSchema = z.strictObject({ message: z.string().trim().min(1).max(2_000) });
 const turnSchema = requestSchema.extend({ requestId: z.uuid().toLowerCase().optional() });
@@ -33,6 +34,15 @@ const errorStatus = {
   INVALID_CHAT: 400,
   INVALID_CHAT_RECIPIENTS: 400,
   CHAT_NOT_FOUND: 404,
+  FAMILY_NOT_FOUND: 404,
+  FAMILY_EXISTS: 409,
+  FAMILY_LAST_OWNER: 409,
+  FAMILY_INVALID_INPUT: 400,
+  FAMILY_INVALID_INVITATION: 400,
+  FAMILY_INVITATION_EMAIL_MISMATCH: 403,
+  FAMILY_INVITATION_USED: 409,
+  FAMILY_TURN_UNCONFIRMED: 409,
+  PROFILE_CONFIRMATION_REQUIRED: 400,
   UNAUTHENTICATED: 401,
   ACCESS_DENIED: 403,
   CHAT_BUSY: 409,
@@ -85,7 +95,10 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
   app.addHook('onRequest', (request, reply, done) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
-    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    const requestPath = request.url.split('?', 1)[0];
+    if (requestPath.startsWith('/api/') || requestPath === '/invites' || requestPath.startsWith('/invites/')) {
+      reply.header('Cache-Control', 'no-store');
+    }
     done();
   });
 
@@ -107,6 +120,91 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
     const identity = await auth.verifyChat(token);
     return { token, chats: conversationsFor(options.store, identity) };
   }
+  const identityFor = async (request: FastifyRequest) => auth.verifyChat(chatCredential(request));
+  registerFamilyRoutes(app, options.store, identityFor);
+
+  const familyTurnSchema = z.strictObject({
+    message: z.string().trim().min(1).max(2_000),
+    requestId: z.uuid().toLowerCase().optional(),
+  });
+  app.get('/api/family/chat', async (request, reply) => {
+    try {
+      return familyDomain(options.store, await identityFor(request)).familyChat();
+    } catch (error) {
+      if (error instanceof FamilyError) {
+        return reply.code(familyErrorStatus[error.code]).send({ error: { code: error.code, message: messages.apiErrors[error.code] } });
+      }
+      throw error;
+    }
+  });
+  app.post('/api/family/chat/messages', async (request, reply) => {
+    const parsed = familyTurnSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: messages.apiErrors.INVALID_REQUEST } });
+    const token = chatCredential(request);
+    let identity;
+    try {
+      identity = await auth.verifyChat(token);
+      const family = familyDomain(options.store, identity);
+      const before = family.familyChat();
+      const familyKey = before.familyId;
+      const lockKey = `family:${familyKey}`;
+      if (activeTurns.has(lockKey)) return reply.code(errorStatus.CHAT_BUSY).send({
+        error: { code: 'CHAT_BUSY', message: messages.apiErrors.CHAT_BUSY },
+      });
+      activeTurns.add(lockKey);
+      try {
+        const used = before.messages.reduce((total, { text }) => total + estimateChatMessage(text), 0);
+        const context = { limit: contextLimit, used };
+        const replay = parsed.data.requestId && family.replayFamilyTurn(familyKey, parsed.data.requestId, parsed.data.message);
+        if (replay) return { answer: replay, chat: family.familyChat(), context };
+        if (exceedsChatContext(context, parsed.data.message)) {
+          return reply.code(errorStatus.CHAT_CONTEXT_LIMIT).send({
+            error: { code: 'CHAT_CONTEXT_LIMIT', message: messages.apiErrors.CHAT_CONTEXT_LIMIT }, context,
+          });
+        }
+        if (parsed.data.requestId) family.markFamilyTurnBeforeWrite(familyKey, parsed.data.requestId);
+        let delegated: Awaited<ReturnType<typeof auth.delegate>> | undefined;
+        let writeStarted = false;
+        try {
+          delegated = await auth.delegate(token);
+          const answer = await options.agent.answer(parsed.data.message, delegated.token, {
+            context: before.messages.map(({ author, text }) => ({ role: author, content: text })),
+            toolAllowlist: ['list_family_members'],
+            ...(parsed.data.requestId && {
+              beforeToolWrite: () => {
+                writeStarted = true;
+                family.markFamilyTurnBeforeWrite(familyKey, parsed.data.requestId!);
+              },
+            }),
+          });
+          await auth.verifyChat(token);
+          family.recordFamilyTurn(familyKey, parsed.data.message, answer, parsed.data.requestId);
+          return {
+            answer,
+            chat: family.familyChat(),
+            context: {
+              limit: contextLimit,
+              used: used + estimateChatMessage(parsed.data.message) + estimateChatMessage(answer),
+            },
+          };
+        } catch (error) {
+          if (parsed.data.requestId && !writeStarted) {
+            family.cancelFamilyTurnReservation(familyKey, parsed.data.requestId);
+          }
+          throw error;
+        } finally {
+          delegated?.release?.();
+        }
+      } finally {
+        activeTurns.delete(lockKey);
+      }
+    } catch (error) {
+      if (error instanceof FamilyError) {
+        return reply.code(familyErrorStatus[error.code]).send({ error: { code: error.code, message: messages.apiErrors[error.code] } });
+      }
+      throw error;
+    }
+  });
 
   app.get('/api/config', () => auth.publicConfig);
   app.get('/api/me', async (request) => {
@@ -247,6 +345,21 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
       index: ['index.html'],
       cacheControl: false,
     });
+    const spaPaths = [
+      '/settings', '/settings/',
+      '/settings/family', '/settings/family/',
+      '/settings/preferences', '/settings/preferences/',
+      '/settings/delete-profile', '/settings/delete-profile/',
+      '/invites', '/invites/',
+      '/invites/:token', '/invites/:token/',
+    ];
+    for (const url of spaPaths) {
+      app.get(url, { exposeHeadRoute: false }, (_request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        reply.header('Referrer-Policy', 'no-referrer');
+        return reply.sendFile('index.html');
+      });
+    }
   }
   return app;
 }

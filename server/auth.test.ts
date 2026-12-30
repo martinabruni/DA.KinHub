@@ -62,6 +62,22 @@ it('loads HTTPS discovery metadata and validates an External ID token against it
   expect(fetchMock.mock.calls[0]?.[0]).toBe(metadataUrl);
 });
 
+it('espone email solo da un claim Entra esplicitamente marcato verified', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const verify = createTokenVerifier({
+    tenantId, audience, scope: 'Chat.Access', authorizedClientId,
+    jwks: async () => publicKey,
+  })
+  const sign = async (emailVerified: boolean) => new SignJWT({
+    tid: tenantId, oid: objectId, ver: '2.0', azp: authorizedClientId,
+    scp: 'Chat.Access', email: '  FAMILY@example.test  ', email_verified: emailVerified,
+  }).setProtectedHeader({ alg: 'RS256' }).setIssuer(`https://login.microsoftonline.com/${tenantId}/v2.0`)
+    .setAudience(audience).setNotBefore('0s').setExpirationTime('5m').sign(privateKey)
+
+  await expect(verify(await sign(true))).resolves.toMatchObject({ verifiedEmail: 'family@example.test' })
+  await expect(verify(await sign(false))).resolves.not.toHaveProperty('verifiedEmail')
+})
+
 it('rejects discovery metadata whose issuer or JWKS host is not trusted', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
     issuer: 'https://attacker.example/issuer',

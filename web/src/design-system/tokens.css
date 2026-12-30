@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Fredoka Variable";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2") format("woff2");
+}
+
 :root {
   /* Primitive scales from Figcraft. Keep lengths in rem so text zoom can reflow the UI. */
   --space-1: calc(.25rem * var(--theme-spacing-scale));

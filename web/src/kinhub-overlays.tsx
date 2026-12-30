@@ -17,7 +17,6 @@ export function AccountMenu({ name, onDismiss, onSignOut, onSettings }: {
     <ActionRow icon="settings" onClick={onSettings}>Impostazioni</ActionRow>
     <ActionRow icon={quickTheme.scheme === "dark" ? "moon" : "sun"} onClick={() => {
       quickTheme.apply();
-      onDismiss();
     }}>Tema {quickTheme.label.toLocaleLowerCase("it")}</ActionRow>
   </Modal>;
 }

@@ -17,7 +17,11 @@ export function openStore(path: string) {
   sqlite.exec('PRAGMA busy_timeout = 5000')
   const db = drizzle({ client: sqlite })
   db.run(sql`CREATE TABLE IF NOT EXISTS families (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL)`)
-  db.run(sql`CREATE TABLE IF NOT EXISTS members (family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(family_id, user_id))`)
+  db.run(sql`CREATE TABLE IF NOT EXISTS members (
+    family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL, name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+    email TEXT, photo_url TEXT, UNIQUE(family_id, user_id)
+  )`)
   db.run(sql`CREATE TABLE IF NOT EXISTS shopping_items (id TEXT PRIMARY KEY NOT NULL, family_id TEXT NOT NULL REFERENCES families(id), name TEXT NOT NULL, position INTEGER NOT NULL)`)
   db.run(sql`CREATE TABLE IF NOT EXISTS chats (
     id TEXT PRIMARY KEY NOT NULL,
@@ -56,6 +60,22 @@ export function openStore(path: string) {
   try {
   db.transaction((tx) => {
     tx.run(sql`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL)`)
+    const memberColumns = new Set(
+      tx.all<{ name: string }>(sql`PRAGMA table_info(members)`).map(({ name }) => name),
+    )
+    if (!memberColumns.has('role')) {
+      tx.run(sql`ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'
+        CHECK (role IN ('owner', 'member'))`)
+    }
+    if (!memberColumns.has('email')) tx.run(sql`ALTER TABLE members ADD COLUMN email TEXT`)
+    if (!memberColumns.has('photo_url')) tx.run(sql`ALTER TABLE members ADD COLUMN photo_url TEXT`)
+    const familyColumns = new Set(
+      tx.all<{ name: string }>(sql`PRAGMA table_info(families)`).map(({ name }) => name),
+    )
+    if (!familyColumns.has('legacy_unclaimed')) {
+      tx.run(sql`ALTER TABLE families ADD COLUMN legacy_unclaimed INTEGER NOT NULL DEFAULT 0
+        CHECK (legacy_unclaimed IN (0, 1))`)
+    }
     tx.run(sql`CREATE TABLE IF NOT EXISTS lists (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,
@@ -98,6 +118,60 @@ export function openStore(path: string) {
       }
       tx.run(sql`UPDATE chats SET topic = 'lists' WHERE topic = 'groceries'`)
       tx.run(sql`INSERT INTO schema_migrations (version) VALUES (1)`)
+    }
+    const familiesMigration = tx.get<{ version: number }>(sql`SELECT version FROM schema_migrations WHERE version = 2`)
+    if (!familiesMigration) {
+      // Legacy rows carry no trustworthy ownership signal. Preserve them as members,
+      // and mark their family for an explicit, authenticated ownership setup.
+      tx.run(sql`UPDATE families SET legacy_unclaimed = 1
+        WHERE EXISTS (SELECT 1 FROM members WHERE members.family_id = families.id)
+          AND NOT EXISTS (SELECT 1 FROM members WHERE members.family_id = families.id AND members.role = 'owner')`)
+      tx.run(sql`CREATE TABLE IF NOT EXISTS family_invitations (
+        id TEXT PRIMARY KEY NOT NULL,
+        family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        email TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        accepted_at TEXT,
+        accepted_by TEXT
+      )`)
+      tx.run(sql`CREATE INDEX IF NOT EXISTS family_invitations_family
+        ON family_invitations(family_id, created_at)`)
+      tx.run(sql`CREATE TABLE IF NOT EXISTS family_join_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        invitation_id TEXT NOT NULL REFERENCES family_invitations(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        verified_email TEXT,
+        invited_email TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        created_at TEXT NOT NULL,
+        reviewed_at TEXT,
+        reviewed_by TEXT,
+        UNIQUE (invitation_id, user_id)
+      )`)
+      tx.run(sql`CREATE INDEX IF NOT EXISTS family_join_requests_pending
+        ON family_join_requests(family_id, status, created_at)`)
+      tx.run(sql`CREATE TABLE IF NOT EXISTS family_chat_turns (
+        id INTEGER PRIMARY KEY,
+        family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        author_id TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`)
+      tx.run(sql`CREATE INDEX IF NOT EXISTS family_chat_turns_order
+        ON family_chat_turns(family_id, id)`)
+      tx.run(sql`CREATE TABLE IF NOT EXISTS family_chat_turn_requests (
+        family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+        request_id TEXT NOT NULL,
+        turn_id INTEGER REFERENCES family_chat_turns(id) ON DELETE CASCADE,
+        PRIMARY KEY (family_id, request_id)
+      )`)
+      tx.run(sql`INSERT INTO schema_migrations (version) VALUES (2)`)
     }
   }, { behavior: 'immediate' })
   } catch (error) {
@@ -142,17 +216,14 @@ export function seedDemo(
 
     tx.run(sql`INSERT OR IGNORE INTO families (id, name) VALUES
       (${DEMO_FAMILY_IDS.first}, 'Famiglia Ada'), (${DEMO_FAMILY_IDS.second}, 'Famiglia Luca')`)
-    const expectedFamilies = tx.all<{ id: string; name: string }>(
-      sql`SELECT id, name FROM families WHERE id IN (${DEMO_FAMILY_IDS.first}, ${DEMO_FAMILY_IDS.second})`,
-    )
-    if (expectedFamilies.some((f) =>
-      (f.id === DEMO_FAMILY_IDS.first && f.name !== 'Famiglia Ada') ||
-      (f.id === DEMO_FAMILY_IDS.second && f.name !== 'Famiglia Luca'))) {
-      throw new Error('Demo family identifiers are already bound')
-    }
-    tx.run(sql`INSERT OR IGNORE INTO members (family_id, user_id, name) VALUES
-      (${DEMO_FAMILY_IDS.first}, ${firstUserId}, 'Ada Rossi'),
-      (${DEMO_FAMILY_IDS.second}, ${secondUserId}, 'Luca Bianchi')`)
+    tx.run(sql`INSERT OR IGNORE INTO members (family_id, user_id, name, role) VALUES
+      (${DEMO_FAMILY_IDS.first}, ${firstUserId}, 'Ada Rossi', 'owner'),
+      (${DEMO_FAMILY_IDS.second}, ${secondUserId}, 'Luca Bianchi', 'owner')`)
+    tx.run(sql`UPDATE members SET role = 'owner' WHERE
+      (family_id = ${DEMO_FAMILY_IDS.first} AND user_id = ${firstUserId}) OR
+      (family_id = ${DEMO_FAMILY_IDS.second} AND user_id = ${secondUserId})`)
+    tx.run(sql`UPDATE families SET legacy_unclaimed = 0 WHERE id IN
+      (${DEMO_FAMILY_IDS.first}, ${DEMO_FAMILY_IDS.second})`)
     tx.run(sql`INSERT OR IGNORE INTO lists (id, name, owner_id) VALUES
       ('demo-list-ada', 'Casa', ${firstUserId}), ('demo-list-luca', 'Personale', ${secondUserId})`)
     tx.run(sql`INSERT OR IGNORE INTO list_items (id, list_id, text, position, completed) VALUES
