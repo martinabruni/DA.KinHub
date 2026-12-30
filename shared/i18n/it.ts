@@ -32,7 +32,7 @@ export const it = {
     you: "Tu",
     noActivity: "Nessuna attività.",
   },
-  theme: { label: "Tema", system: "Sistema", light: "Chiaro", dark: "Scuro" },
+  theme: { label: "Tema", system: "Sistema", light: "Chiaro", dark: "Scuro", neonArcade: "Neon Arcade" },
   suggestions: ["Mostra le mie liste", "Chi fa parte della mia famiglia?"],
   activity: {
     mcp_connect: "Connessione a MCP",

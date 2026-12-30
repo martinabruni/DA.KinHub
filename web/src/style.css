@@ -12,6 +12,10 @@
 }
 .sign-in-content .button { inline-size: 100%; }
 
+:root[data-theme="neon-arcade"] .workspace .screen {
+  border-radius: var(--radius-lg);
+}
+
 .workspace {
   display: grid;
   grid-template-columns: var(--workspace-columns);
@@ -27,6 +31,18 @@
   min-inline-size: 0;
   min-block-size: 0;
   animation: enter-surface var(--motion-standard) var(--motion-ease-out);
+}
+
+:root[data-theme="neon-arcade"] body {
+  min-block-size: 100dvb;
+  background-color: #110022;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .03) 1px, transparent 1px),
+    radial-gradient(ellipse at 20% 20%, rgba(255, 46, 147, .18), transparent 48%),
+    radial-gradient(ellipse at 80% 80%, rgba(0, 240, 255, .15), transparent 48%);
+  background-size: 36px 36px, 36px 36px, auto, auto;
+  background-attachment: fixed;
 }
 .workspace[data-thread-open] .sessions { display: var(--sessions-when-chat); }
 .workspace:not([data-thread-open]) .thread { display: var(--thread-when-sessions); }

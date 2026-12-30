@@ -306,6 +306,171 @@
 }
 @keyframes toast-expiry { to { visibility: hidden; } }
 
+:root[data-theme="neon-arcade"] .workspace .screen {
+  padding: var(--space-3);
+  border: 3px solid #FF2E93;
+  background: #1D0A38;
+  box-shadow: 5px 5px 0 #FF2E93;
+}
+:root[data-theme="neon-arcade"] .sessions {
+  background: #180430;
+}
+:root[data-theme="neon-arcade"] .button {
+  border: 3px solid #00F0FF;
+  border-radius: var(--radius-md);
+  background: #FFE600;
+  color: #110022;
+  box-shadow: 4px 4px 0 #00F0FF;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+:root[data-theme="neon-arcade"] .button[data-variant="ghost"],
+:root[data-theme="neon-arcade"] .button[data-variant="outline"] {
+  border-color: #FF2E93;
+  background: #1D0A38;
+  color: #FFFFFF;
+  box-shadow: 3px 3px 0 #FF2E93;
+}
+:root[data-theme="neon-arcade"] .button[data-variant="danger"] {
+  border-color: #FFFFFF;
+  background: #FF2E93;
+  color: #110022;
+}
+:root[data-theme="neon-arcade"] .button:enabled:active {
+  transform: translate(3px, 3px) scale(.9);
+  box-shadow: 1px 1px 0 #00F0FF;
+}
+:root[data-theme="neon-arcade"] .app-mark,
+:root[data-theme="neon-arcade"] .avatar {
+  border: 3px solid #FFFFFF;
+  background: #FF2E93;
+  color: #110022;
+  box-shadow: 3px 3px 0 #FFE600;
+}
+:root[data-theme="neon-arcade"] .button.account-button {
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme="neon-arcade"] .button.account-button:enabled:hover {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme="neon-arcade"] .button.account-button:focus-visible {
+  outline: 3px solid #00F0FF;
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+:root[data-theme="neon-arcade"] .session-row {
+  border: 2px solid transparent;
+  color: #FFFFFF;
+}
+:root[data-theme="neon-arcade"] .session-row[aria-current="true"] {
+  border-color: #FFE600;
+  background: #260E4A;
+}
+:root[data-theme="neon-arcade"] .composer-field {
+  border: 3px solid #00F0FF;
+  border-radius: 999px;
+  background: #14032A;
+  box-shadow: 4px 4px 0 rgba(0, 240, 255, .38);
+}
+:root[data-theme="neon-arcade"] .composer-field:has(textarea:focus-visible) {
+  box-shadow: inset 0 0 0 2px #FFE600, 4px 4px 0 rgba(0, 240, 255, .38);
+}
+:root[data-theme="neon-arcade"] .composer-actions .button[type="submit"]:enabled {
+  border-color: #00F0FF;
+  background: #FFE600;
+  color: #110022;
+  box-shadow: 4px 4px 0 #00F0FF;
+}
+:root[data-theme="neon-arcade"] .bubble {
+  border: 3px solid #00FF94;
+  border-radius: 16px;
+  background: #260E4A;
+  box-shadow: 4px 4px 0 #00FF94;
+}
+:root[data-theme="neon-arcade"] .bubble[data-speaker="user"] {
+  border-color: #FFFFFF;
+  background: #FF2E93;
+  color: #110022;
+  box-shadow: 4px 4px 0 #FFE600;
+}
+:root[data-theme="neon-arcade"] .modal {
+  border: 3px solid #FF2E93;
+  background: #1D0A38;
+  box-shadow: 5px 5px 0 #FF2E93;
+}
+:root[data-theme="neon-arcade"] .field input:not([type="checkbox"], [type="radio"]),
+:root[data-theme="neon-arcade"] .field select {
+  border: 2px solid #00F0FF;
+  border-radius: 999px;
+  background: #14032A;
+  color: #FFFFFF;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="neon-arcade"] .button:enabled:hover {
+    background: #FFF36A;
+    color: #110022;
+    transform: translateY(-2px);
+  }
+  :root[data-theme="neon-arcade"] .button:enabled:hover:active {
+    transform: translate(3px, 3px) scale(.9);
+    box-shadow: 1px 1px 0 #00F0FF;
+  }
+  :root[data-theme="neon-arcade"] .session-row:enabled:hover,
+  :root[data-theme="neon-arcade"] .topic-option:hover {
+    background: #260E4A;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root[data-theme="neon-arcade"] .button:enabled:not(.account-button):hover:not(:active) {
+    animation: neon-jelly 550ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="neon-arcade"] .bubble {
+    animation: neon-pop 450ms cubic-bezier(.2, .8, .25, 1.15);
+  }
+  :root[data-theme="neon-arcade"] .bubble[data-speaker="assistant"] .icon {
+    animation: neon-bot-bounce 850ms ease-in-out 1;
+  }
+}
+@keyframes neon-jelly {
+  0% { transform: scale(1, 1); }
+  25% { transform: scale(.92, 1.12); }
+  50% { transform: scale(1.12, .88); }
+  75% { transform: scale(.96, 1.05); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes neon-pop {
+  from { opacity: 0; transform: scale(.94) rotate(-1deg); }
+  75% { transform: scale(1.02) rotate(.3deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+@keyframes neon-bot-bounce {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  45% { transform: translateY(-7px) rotate(-4deg); }
+  70% { transform: translateY(0) rotate(1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="neon-arcade"] .button,
+  :root[data-theme="neon-arcade"] .bubble,
+  :root[data-theme="neon-arcade"] .bubble[data-speaker="assistant"] .icon {
+    animation: none;
+    transition: none;
+  }
+  :root[data-theme="neon-arcade"] .button:enabled:hover,
+  :root[data-theme="neon-arcade"] .button:enabled:active,
+  :root[data-theme="neon-arcade"] .button:enabled:hover:active {
+    transform: none;
+  }
+}
+
 @media (forced-colors: active) {
   .button[data-variant="primary"], .button[data-variant="danger"] { border-color: ButtonText; }
   .composer-field, .notice, .modal { outline: var(--stroke-default) solid CanvasText; outline-offset: calc(-1 * var(--stroke-default)); }

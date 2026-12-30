@@ -1,11 +1,11 @@
 import { useId, useSyncExternalStore } from "react";
 import { messages } from "../../shared/i18n";
-import { systemThemes, themeIds, themes } from "./design-system/themes";
+import { getNextThemeId, themeIds, themes } from "./design-system/themes";
 import { chooseTheme, getResolvedTheme, getThemeChoice, isThemeChoice, subscribeToTheme } from "./design-system/theme-preference";
 
 export function useQuickTheme() {
   const current = useSyncExternalStore(subscribeToTheme, getResolvedTheme);
-  const next = themes[current].scheme === "dark" ? systemThemes.light : systemThemes.dark;
+  const next = getNextThemeId(current);
   return { scheme: themes[next].scheme, label: themes[next].label, apply: () => chooseTheme(next) };
 }
 

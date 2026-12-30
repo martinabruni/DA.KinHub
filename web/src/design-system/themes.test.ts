@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { systemThemes, themeIds, themes, themeStyles } from "./themes";
+import { getNextThemeId, systemThemes, themeIds, themes, themeStyles } from "./themes";
 
 function luminance(hex: string) {
   const [red, green, blue] = [1, 3, 5].map((start) => {
@@ -35,5 +35,12 @@ describe("KinHub themes", () => {
     expect(themes[systemThemes.light].scheme).toBe("light");
     expect(themes[systemThemes.dark].scheme).toBe("dark");
     expect(css).toContain('@media (prefers-color-scheme: dark){:root:not([data-theme]),:root[data-theme="system"]');
+  });
+
+  it("cycles account quick-theme actions backward through picker order", () => {
+    expect(getNextThemeId("neon-arcade")).toBe("dark");
+    expect(getNextThemeId("dark")).toBe("light");
+    expect(getNextThemeId("light")).toBe("neon-arcade");
+    expect(themeIds).not.toContain("system");
   });
 });

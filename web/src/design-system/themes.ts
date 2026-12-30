@@ -59,10 +59,29 @@ export const themes = {
       scrim: "#211D29",
     },
   },
+  "neon-arcade": {
+    label: messages.theme.neonArcade,
+    scheme: "dark",
+    fontFamily: '"Fredoka Variable", "Nunito", sans-serif',
+    colors: {
+      primary: "#FF2E93",
+      surface: "#1D0A38",
+      text: "#FFFFFF",
+      border: "#00F0FF",
+      success: "#00FF94",
+      warning: "#FFE600",
+      error: "#FF2E93",
+      scrim: "#110022",
+    },
+  },
 } satisfies Record<string, Theme>;
 
 export type ThemeId = keyof typeof themes;
 export const themeIds = Object.keys(themes) as ThemeId[];
+export function getNextThemeId(current: ThemeId): ThemeId {
+  const index = themeIds.indexOf(current);
+  return themeIds[(index + themeIds.length - 1) % themeIds.length];
+}
 export const themeStorageKey = "kinhub.theme";
 export const systemThemes = { light: "light", dark: "dark" } satisfies Record<Theme["scheme"], ThemeId>;
 export const darkPreference = "(prefers-color-scheme: dark)";
