@@ -212,6 +212,22 @@ function resolutionOutcome(result: unknown): { listId: string } | { answer: stri
   return { listId: result.list.id };
 }
 
+function inventoryAnswer(result: unknown) {
+  if (!isRecord(result) || !Array.isArray(result.lists)) return;
+  const names = result.lists.flatMap((list) => {
+    if (!isRecord(list) || typeof list.name !== "string") return [];
+    const name = `«${list.name}»`;
+    if (list.role === "owner") return [name];
+    if (list.role === "recipient") return [`${name} (condivisa con te)`];
+    if (list.role === "historical_member") return [`${name} (storica)`];
+    return [];
+  });
+  if (names.length !== result.lists.length) return;
+  if (!names.length) return "Non hai liste disponibili.";
+  if (names.length === 1) return `Hai una sola lista: ${names[0]}.`;
+  return `Le tue liste:\n${names.map((name) => `• ${name}`).join("\n")}`;
+}
+
 function clarifiedSelector(context: AgentRun["context"], message: string) {
   const previous = context?.at(-1);
   if (previous?.role !== "assistant" || !previous.content.includes("Ho trovato più liste corrispondenti")) return;
@@ -231,7 +247,7 @@ function resolvedReadIntent(message: string) {
     return;
   }
   if (/\b(?:voci|attivit[àa]|compiti|elementi)\b/u.test(text) &&
-      /\b(?:mostr\w*|elenc\w*|visualizz\w*|ved\w*|legg\w*|consult\w*|quali|cosa)\b/u.test(text)) {
+      /\b(?:mostr\w*|elenc\w*|visualizz\w*|ved\w*|legg\w*|consult\w*|quali|cosa|che\s+voci)\b/u.test(text)) {
     return "items";
   }
   if (/\b(?:destinatari|persone|membri)\b/u.test(text) &&
@@ -282,6 +298,8 @@ async function answerWithModel(
   const resolvedListIds = new Set<string>();
   const createdListIds = new Set<string>();
   const listNames = new Map<string, string>();
+  const listInventory = /^(?:(?:(?:puoi|potresti)\s+(?:dirmi|mostrarmi|elencarmi)|mostra(?:mi)?|elenca(?:mi)?|quali sono)\s+le\s+(?:mie\s+)?liste|quali liste ho)[?!.]*$/iu
+    .test(message.trim());
   const clarified = clarifiedSelector(run.context, message);
   if (clarified && toolSchemas.has("resolve_list")) {
     const result = await callTool({
@@ -449,6 +467,11 @@ async function answerWithModel(
       const actualSelection = barrier ? selection : preparedSelections.get(call.id) ?? selection;
       const result = await callTool(actualSelection);
       rememberListNames(result, listNames);
+      if (listInventory && batch.length === 1 && actualSelection.name === "list_lists") {
+        // A standalone inventory is complete. Render it without expanding the model context.
+        const answer = inventoryAnswer(result);
+        if (answer) return answer;
+      }
       if (actualSelection.name === "resolve_list") {
         const outcome = resolutionOutcome(result);
         if ("answer" in outcome) return outcome.answer;

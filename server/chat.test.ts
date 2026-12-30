@@ -166,7 +166,7 @@ async function setup({ alternateCatalog = false, chatContextTokens = 1_200 } = {
 }
 
 describe('Chat API → agente → MCP', () => {
-  const question = "Mostra le mie liste.";
+  const question = "Mostra le mie liste e dimmi da quale iniziare.";
 
   it('espone solo Entra e non registra endpoint di login locale', async () => {
     const app = await setup();
@@ -265,6 +265,37 @@ describe('Chat API → agente → MCP', () => {
     expect(inferencePayload).not.toContain(chatToken);
     expect(inferencePayload).not.toContain(mcpToken);
     expect(inferencePayload).not.toContain('Testo interno di prova');
+  });
+
+  it('risponde con tutte le liste autorizzate senza un’altra inferenza per il solo elenco', async () => {
+    const app = await setup();
+    for (let index = 1; index <= 23; index++) {
+      app.store.db.run(sql`INSERT INTO lists (id, name, owner_id)
+        VALUES (${'inventory-fixture-' + index}, ${'Lista ' + index}, ${`${tenantId}:${firstUserId}`})`);
+    }
+    const response = await app.ask('puoi dirmi le mie liste?');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().answer.split('\n')).toEqual([
+      'Le tue liste:', '• «Casa»', ...Array.from({ length: 23 }, (_, index) => `Lista ${index + 1}`).sort().map((name) => `• «${name}»`),
+    ]);
+    expect(app.modelRequests).toHaveLength(1);
+  });
+
+  it('legge le voci effettive dopo aver identificato la lista in «che voci ha?»', async () => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa' WHERE id = 'demo-list-ada'`);
+    app.setToolCalls([{
+      id: 'resolve_spesa_from_history', type: 'function',
+      function: { name: 'resolve_list', arguments: '{"name":"Spesa"}' },
+    }]);
+
+    const response = await app.ask('che voci ha?');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().answer).toContain('Voci di «Spesa»:');
+    expect(response.json().answer).toContain('Riordinare lo studio');
+    expect(app.modelRequests).toHaveLength(1);
+    expect(app.mcpMethods.filter((method) => method === 'tools/call')).toHaveLength(2);
   });
 
   it('scopre e invoca dal catalogo MCP un’operazione KinList di scrittura', async () => {
@@ -415,7 +446,7 @@ describe('Chat API → agente → MCP', () => {
       app.store.db.run(sql`INSERT INTO chat_turns (chat_id, question, answer, created_at)
         VALUES (${chatId}, ${question}, ${answer}, '2026-01-01T10:00:00Z')`);
     }
-    const message = 'Mostra le liste.';
+    const message = 'Mostra le liste e dimmi da quale iniziare.';
     const result = await app.chat.inject({ method: 'POST', url: `${chatUrl}/messages`, headers, payload: { message } });
     expect(result.statusCode).toBe(200);
     const [initial, followup] = app.modelRequests;
@@ -469,7 +500,7 @@ describe('Chat API → agente → MCP', () => {
     const app = await setup();
     app.setModelAnswer('La tua lista è Casa (ID: demo-list-ada).');
     app.setToolCalls([listsCall]);
-    const response = await app.ask('Mostra le mie liste');
+    const response = await app.ask(question);
     expect(response.statusCode).toBe(200);
     expect(response.json().answer).toContain('Casa');
     expect(response.json().answer).not.toContain('demo-list-ada');
@@ -480,7 +511,7 @@ describe('Chat API → agente → MCP', () => {
     app.store.db.run(sql`INSERT INTO lists (id, name, owner_id) VALUES ('dollar-list', '$&', ${`${tenantId}:${firstUserId}`})`);
     app.setModelAnswer('Ho trovato ID: dollar-list.');
     app.setToolCalls([listsCall]);
-    const response = await app.ask('Mostra le mie liste.');
+    const response = await app.ask(question);
     expect(response.json()).toEqual({ answer: 'Ho trovato «$&».' });
   });
 
