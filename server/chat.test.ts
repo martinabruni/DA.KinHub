@@ -406,6 +406,90 @@ describe('Chat API → agente → MCP', () => {
     expect(app.store.db.get(sql`SELECT id FROM list_items WHERE list_id = ${newList!.id} AND text = 'Prima voce'`)).toBeTruthy();
   });
 
+  it.each([
+    'nomi diretti nei tool', 'risoluzione nella stessa chiamata', 'comando esplicito senza inferenza',
+  ])('completa un turno con voci per liste esistenti e nuove (%s)', async (mode) => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa' WHERE id = 'demo-list-ada'`);
+    app.store.db.run(sql`DELETE FROM list_items WHERE list_id = 'demo-list-ada'`);
+    const tool = (id: string, name: string, args: object): FakeToolCall => ({
+      id, type: 'function', function: { name, arguments: JSON.stringify(args) },
+    });
+    const shopping = ['camomilla', 'evidenziatori', 'lampadina', 'salsicce', 'alici'];
+    const explicit = mode === 'comando esplicito senza inferenza';
+    const calls = [
+      ...(mode === 'risoluzione nella stessa chiamata' ? [tool('find_shopping', 'resolve_list', { name: 'Spesa' })] : []),
+      ...shopping.map((text, index) => tool(`shopping_${index}`, 'create_item', { listName: 'Spesa', text })),
+      tool('create_house', 'create_list', { name: 'Casa' }),
+      tool('add_vacuum', 'create_item', { listName: 'Casa', text: 'aspirapolvere' }),
+      tool('add_mop', 'create_item', { listName: 'Casa', text: 'straccio' }),
+      tool('create_misc', 'create_list', { name: 'Varie' }),
+      tool('add_car', 'create_item', { listName: 'Varie', text: 'pulire macchina' }),
+    ];
+    app.setToolCalls(explicit ? [] : calls);
+    app.setModelAnswer('Ho aggiornato Spesa e creato Casa e Varie con le voci richieste.');
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const requestId = crypto.randomUUID();
+
+    const send = () => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers,
+      payload: {
+        requestId,
+        message: explicit
+          ? 'aggiungi camomilla, evidenziatori, lampadina, salsicce, alici alla lista spesa, poi crea una nuova lista chiamata Casa e mettici aspirapolvere, straccio. Poi crea una nuova lista chiamata Varie e mettici pulire macchina'
+          : 'Nella lista Spesa aggiungi camomilla, evidenziatori, lampadina, salsicce e alici. Crea anche Casa con aspirapolvere e straccio, e Varie con pulire macchina.',
+      },
+    });
+    const response = await send();
+
+    expect(response.statusCode).toBe(200);
+    const callsBeforeReplay = app.mcpMethods.length;
+    expect((await send()).json()).toEqual(response.json());
+    expect(app.mcpMethods).toHaveLength(callsBeforeReplay);
+    expect(app.store.db.all(sql`SELECT l.name, i.text FROM lists l JOIN list_items i ON i.list_id = l.id
+      WHERE l.owner_id = ${`${tenantId}:${firstUserId}`}
+      ORDER BY l.name, i.position`)).toEqual([
+      { name: 'Casa', text: 'aspirapolvere' },
+      { name: 'Casa', text: 'straccio' },
+      ...shopping.map((text) => ({ name: 'Spesa', text })),
+      { name: 'Varie', text: 'pulire macchina' },
+    ]);
+    if (explicit) {
+      expect(response.json().answer).toBe('Ho aggiunto le voci a «Spesa» e creato «Casa» e «Varie» con le voci richieste.');
+      expect(app.modelRequests).toHaveLength(0);
+      return;
+    }
+    expect(response.json().answer).toBe('Ho aggiornato Spesa e creato Casa e Varie con le voci richieste.');
+    expect(app.modelRequests).toHaveLength(2);
+    const results = app.modelRequests[1].messages.filter(({ role }) => role === 'tool');
+    expect(results.map(({ tool_call_id }) => tool_call_id)).toEqual(calls.map(({ id }) => id));
+    for (const [index, call] of calls.entries()) {
+      const resultKey = call.function.name === 'create_item' ? 'item' : 'list';
+      expect(JSON.parse(results[index].content!)).toHaveProperty(resultKey);
+    }
+  });
+
+  it('restituisce l’errore dello strumento senza lasciare la chat occupata', async () => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa', owner_id = NULL, legacy_readonly = 1,
+      family_id = (SELECT family_id FROM members WHERE user_id = ${`${tenantId}:${firstUserId}`})
+      WHERE id = 'demo-list-ada'`);
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const send = (message: string) => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers,
+      payload: { message, requestId: crypto.randomUUID() },
+    });
+
+    const failure = await send('Aggiungi camomilla alla lista Spesa, poi crea una nuova lista chiamata Casa e mettici straccio');
+
+    expect(failure.statusCode).toBe(403);
+    expect(failure.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect(failure.json()).not.toHaveProperty('answer');
+    expect(app.store.db.get(sql`SELECT id FROM lists WHERE name = 'Casa'`)).toBeUndefined();
+    expect(app.store.db.get(sql`SELECT id FROM list_items WHERE text = 'camomilla'`)).toBeUndefined();
+    expect((await send('Quali liste ho?')).json().answer).toBe('Hai una sola lista: «Spesa» (storica).');
+  });
+
   it('risolve un nome unico prima di mutare e tiene l’ID fuori dalla risposta utente', async () => {
     const app = await setup();
     const addItem = {
