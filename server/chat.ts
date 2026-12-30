@@ -5,16 +5,19 @@ import type { Server as HttpsServer, ServerOptions as HttpsOptions } from 'node:
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { chatEventMediaType, type ChatEvent } from '../shared/chat-events.js';
+import { estimateChatMessage, exceedsChatContext } from '../shared/chat-context.js';
 import { chatTopics } from '../shared/conversations.js';
 import { messages } from '../shared/i18n/index.js';
 import { AgentError } from './agent/agent.js';
 import type { ChatAgent } from './agent/agent.js';
 import { AuthError, bearerToken } from './auth.js';
 import type { AuthStrategy } from './auth/factory.js';
+import { defaultChatContextTokens } from './config.js';
 import { ConversationError, conversationsFor } from './conversations.js';
 import type { Store } from './mcp/store.js';
 
 const requestSchema = z.strictObject({ message: z.string().trim().min(1).max(2_000) });
+const turnSchema = requestSchema.extend({ requestId: z.uuid().toLowerCase().optional() });
 const chatParams = z.object({ chatId: z.uuid() });
 const chatFields = z.strictObject({
   title: z.string().trim().min(1).max(60).optional(),
@@ -32,6 +35,9 @@ const errorStatus = {
   CHAT_NOT_FOUND: 404,
   UNAUTHENTICATED: 401,
   ACCESS_DENIED: 403,
+  CHAT_BUSY: 409,
+  TURN_UNCONFIRMED: 409,
+  CHAT_CONTEXT_LIMIT: 422,
   UNSUPPORTED_REQUEST: 422,
   MODEL_UNAVAILABLE: 503,
   SERVICE_UNAVAILABLE: 503,
@@ -56,6 +62,7 @@ export function createChatApp(options: {
   auth: AuthStrategy;
   agent: ChatAgent;
   store: Store;
+  chatContextTokens?: number;
   webRoot?: string;
   https?: HttpsOptions;
   logger?: boolean;
@@ -89,6 +96,8 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
   });
 
   const { auth } = options;
+  const contextLimit = options.chatContextTokens ?? defaultChatContextTokens;
+  const activeTurns = new Set<string>();
   function chatCredential(request: FastifyRequest) {
     return bearerToken(request.headers.authorization);
   }
@@ -102,7 +111,7 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
   app.get('/api/config', () => auth.publicConfig);
   app.get('/api/me', async (request) => {
     const { chats } = await authenticatedChat(request);
-    return chats.profile();
+    return { ...chats.profile(), contextLimit };
   });
   app.get('/api/chats', async (request) => {
     const { chats } = await authenticatedChat(request);
@@ -111,11 +120,15 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
   app.post('/api/chats', async (request, reply) => {
     const { chats } = await authenticatedChat(request);
     const chat = chats.create(chatInput(chatFields, request.body));
-    return reply.code(201).header('Location', `/api/chats/${chat.id}`).send(chat);
+    return reply.code(201).header('Location', `/api/chats/${chat.id}`).send({
+      ...chat, context: { limit: contextLimit, used: 0 },
+    });
   });
   app.get('/api/chats/:chatId', async (request) => {
     const { chats } = await authenticatedChat(request);
-    return chats.detail(chatInput(chatParams, request.params).chatId);
+    const detail = chats.detail(chatInput(chatParams, request.params).chatId);
+    const used = detail.messages.reduce((total, { text }) => total + estimateChatMessage(text), 0);
+    return { ...detail, context: { limit: contextLimit, used } };
   });
   app.patch('/api/chats/:chatId', async (request) => {
     const { chats } = await authenticatedChat(request);
@@ -126,34 +139,42 @@ function registerRoutes<Server extends RawServerDefault | HttpsServer>(
     chats.delete(chatInput(chatParams, request.params).chatId);
     return reply.code(204).send();
   });
-  app.post('/api/chats/:chatId/messages', async (request) => {
+  app.post('/api/chats/:chatId/messages', async (request, reply) => {
     const { token, chats } = await authenticatedChat(request);
     const { chatId } = chatInput(chatParams, request.params);
-    const { message } = chatInput(requestSchema, request.body);
+    const { message, requestId } = chatInput(turnSchema, request.body);
     chats.requireOwner(chatId);
-    let contextBudget = 6_000;
-    const recentHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-    for (const { author, text } of chats.detail(chatId).messages.slice(-10).reverse()) {
-      const length = Math.min(1_200, text.length);
-      if (length > contextBudget) break;
-      const content = text.slice(-length);
-      if (!content) continue;
-      recentHistory.push({
-        role: author === 'assistant' ? 'assistant' : 'user',
-        content,
-      });
-      contextBudget -= content.length;
-      if (contextBudget <= 0) break;
-    }
-    const history = recentHistory.reverse();
-    const delegated = await auth.delegate(token);
+    const error = (code: 'CHAT_BUSY' | 'CHAT_CONTEXT_LIMIT') => ({
+      code, message: messages.apiErrors[code],
+    });
+    if (activeTurns.has(chatId)) return reply.code(errorStatus.CHAT_BUSY).send({ error: error('CHAT_BUSY') });
+    activeTurns.add(chatId);
     try {
-      const answer = await options.agent.answer(message, delegated.token, { context: history });
-      // The session or the chat may have been revoked while the agent was running.
-      await auth.verifyChat(token);
-      return { answer, messages: chats.recordTurn(chatId, message, answer) };
+      const stored = chats.detail(chatId).messages;
+      const used = stored.reduce((total, { text }) => total + estimateChatMessage(text), 0);
+      const context = { limit: contextLimit, used };
+      const replay = requestId && chats.replayTurn(chatId, requestId, message);
+      if (replay) return { ...replay, context };
+      if (exceedsChatContext(context, message)) {
+        return reply.code(errorStatus.CHAT_CONTEXT_LIMIT).send({ error: error('CHAT_CONTEXT_LIMIT'), context });
+      }
+      const delegated = await auth.delegate(token);
+      try {
+        const answer = await options.agent.answer(message, delegated.token, {
+          context: stored.map(({ author, text }) => ({ role: author, content: text })),
+          ...(requestId && { beforeToolWrite: () => chats.markTurnBeforeWrite(chatId, requestId) }),
+        });
+        // The session or the chat may have been revoked while the agent was running.
+        await auth.verifyChat(token);
+        return {
+          answer, messages: chats.recordTurn(chatId, message, answer, requestId),
+          context: { limit: contextLimit, used: used + estimateChatMessage(message) + estimateChatMessage(answer) },
+        };
+      } finally {
+        delegated.release?.();
+      }
     } finally {
-      delegated.release?.();
+      activeTurns.delete(chatId);
     }
   });
 

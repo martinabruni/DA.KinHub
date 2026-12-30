@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { sql } from 'drizzle-orm';
 import { generateKeyPair, SignJWT } from 'jose';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AgentError } from './agent/agent.js';
+import { estimateChatMessage } from '../shared/chat-context.js';
+import { AgentError, type ChatAgent } from './agent/agent.js';
 import { AuthError, createTokenVerifier, type TokenVerifier } from './auth.js';
 import { createChatApp } from './chat.js';
 import { DEMO_FAMILY_IDS, openStore, seedDemo, type Store } from './mcp/store.js';
@@ -41,12 +42,13 @@ const testVerifier: TokenVerifier = async (token) => {
   return { tenantId, objectId: users[user], displayName: 'Utente autenticato' };
 };
 
-function setup(store: Store, verifyChat = testVerifier) {
+function setup(store: Store, verifyChat = testVerifier, chatContextTokens?: number) {
   const release = vi.fn();
   const delegate = vi.fn(async () => ({ token: 'delegated-token', release }));
-  const answer = vi.fn(async (_message: string, _token: string, _run?: { context?: readonly { role: 'user' | 'assistant'; content: string }[] }) => chatAnswer);
+  const answer = vi.fn<ChatAgent['answer']>(async () => chatAnswer);
   const app = createChatApp({
     store,
+    chatContextTokens,
     auth: {
       publicConfig: { strategy: 'entra', tenantId, clientId: 'frontend', chatScope: 'api://chat/Chat.Access' },
       verifyChat,
@@ -88,7 +90,7 @@ it('richiede un token Entra delegato per la Chat API e ricava l’identità dal 
   });
   expect((await profile('mcp-api', 'Chat.Access')).statusCode).toBe(401);
   expect((await profile('chat-api', 'Family.Read')).statusCode).toBe(403);
-  expect((await profile('chat-api', 'Chat.Access')).json()).toEqual({
+  expect((await profile('chat-api', 'Chat.Access')).json()).toMatchObject({
     user: { id: userId('guest'), name: 'Nome verificato', shortName: 'Nome' },
     familyMembers: [],
   });
@@ -104,6 +106,7 @@ it('espone il profilo e distingue chat proprie, private e condivise con accessi 
   const me = await request('GET', '/api/me', 'ada');
   expect(me.headers['cache-control']).toBe('no-store');
   expect(me.json()).toEqual({
+    contextLimit: 1200,
     user: { id: userId('ada'), name: 'Ada Rossi', shortName: 'Ada' },
     familyMembers: [
       { id: userId('milo'), name: 'Milo Rossi', shortName: 'Milo' },
@@ -151,7 +154,7 @@ it('espone il profilo e distingue chat proprie, private e condivise con accessi 
     expect((await request('GET', '/api/chats', user)).json()).toEqual({ chats: [] });
   }
   const detail = await request('GET', url, 'nora');
-  expect(detail.json()).toEqual({ ...update.json(), isOwned: false, messages: [] });
+  expect(detail.json()).toEqual({ ...update.json(), isOwned: false, messages: [], context: { limit: 1200, used: 0 } });
   expect((await request('PATCH', url, 'nora', { title: 'Dati falsi' })).statusCode).toBe(403);
   expect((await request('DELETE', url, 'nora')).statusCode).toBe(403);
   expect((await request('POST', `${url}/messages`, 'nora', { message: 'Ciao' })).statusCode).toBe(403);
@@ -248,7 +251,7 @@ it('aggiunge le tabelle a SQLite esistente, conserva la cronologia al riavvio e 
   expect(reopened.db.all(sql`SELECT chat_id FROM chat_shares`)).toEqual([]);
 });
 
-it('passa solo la cronologia recente della chat autorizzata come contesto del follow-up', async () => {
+it('passa solo la cronologia della chat autorizzata come contesto del follow-up', async () => {
   const store = newStore();
   seedFamily(store);
   const { request, answer } = setup(store);
@@ -271,24 +274,76 @@ it('passa solo la cronologia recente della chat autorizzata come contesto del fo
   expect(answer).toHaveBeenNthCalledWith(3, 'Mostra le liste', 'delegated-token', { context: [] });
 });
 
-it('riserva il budget di contesto ai turni più recenti mantenendone l’ordine', async () => {
+it('applica il limite anche a Unicode, senza delegare o salvare i turni respinti', async () => {
   const store = newStore();
   seedFamily(store);
+  const { request, answer, delegate } = setup(store, testVerifier, 128);
+  const chat = await request('POST', '/api/chats', 'ada', { sharedWithIds: [userId('nora')] });
+  const url = chat.headers.location!;
+  const message = '🍎'.repeat(28);
+  const rejected = await request('POST', `${url}/messages`, 'ada', { message: `${message}a`, requestId: randomUUID() });
+  expect(rejected.statusCode).toBe(422);
+  expect(rejected.json()).toMatchObject({ error: { code: 'CHAT_CONTEXT_LIMIT' }, context: { limit: 128, used: 0 } });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(answer).not.toHaveBeenCalled();
+  expect(store.db.all(sql`SELECT * FROM chat_turn_requests`)).toEqual([]);
+  expect((await request('GET', url, 'ada')).json().messages).toEqual([]);
+
+  const requestId = randomUUID();
+  const accepted = await request('POST', `${url}/messages`, 'ada', { message, requestId });
+  expect(accepted.statusCode).toBe(200);
+  const context = { limit: 128, used: 128 + estimateChatMessage(chatAnswer) };
+  expect(accepted.json().context).toEqual(context);
+  const replay = await request('POST', `${url}/messages`, 'ada', { message, requestId });
+  expect(replay.json()).toEqual(accepted.json());
+  expect((await request('POST', `${url}/messages`, 'ada', { message: 'Altro' })).statusCode).toBe(422);
+  expect((await request('POST', `${url}/messages`, 'nora', { message, requestId })).statusCode).toBe(403);
+  expect((await request('POST', `${url}/messages`, 'luca', { message, requestId })).statusCode).toBe(404);
+  expect(answer).toHaveBeenCalledOnce();
+  expect(delegate).toHaveBeenCalledOnce();
+  expect((await request('GET', url, 'nora')).json()).toMatchObject({
+    isOwned: false, messages: accepted.json().messages, context,
+  });
+});
+
+it('conserva una cronologia precedente più lunga del nuovo limite', async () => {
+  const store = newStore();
+  seedFamily(store);
+  const previous = setup(store, testVerifier, 4_000);
+  const url = (await previous.request('POST', '/api/chats', 'ada', {})).headers.location!;
+  const sent = await previous.request('POST', `${url}/messages`, 'ada', { message: 'A'.repeat(1_500) });
+  expect(sent.statusCode).toBe(200);
   const { request, answer } = setup(store);
-  const created = await request('POST', '/api/chats', 'ada', {});
-  const url = created.headers.location!;
-  for (let index = 1; index <= 5; index++) {
-    await request('POST', `${url}/messages`, 'ada', { message: `${'x'.repeat(1_200)} Turno ${index}` });
+  expect((await request('GET', url, 'ada')).json().messages).toEqual(sent.json().messages);
+  expect((await request('POST', `${url}/messages`, 'ada', { message: 'Seguito' })).statusCode).toBe(422);
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('impedisce invii concorrenti nella stessa sessione e rivaluta il limite dopo il commit', async () => {
+  const store = newStore();
+  seedFamily(store);
+  const { request, answer } = setup(store, testVerifier, 128);
+  const url = (await request('POST', '/api/chats', 'ada', {})).headers.location!;
+  const otherUrl = (await request('POST', '/api/chats', 'ada', {})).headers.location!;
+  const started = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<string>();
+  answer.mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  });
+  const send = request('POST', `${url}/messages`, 'ada', { message: 'a'.repeat(100) });
+  try {
+    await started.promise;
+    const concurrent = await request('POST', `${url}/messages`, 'ada', { message: 'Altro' });
+    expect(concurrent.statusCode).toBe(409);
+    expect(concurrent.json().error.code).toBe('CHAT_BUSY');
+    expect((await request('POST', `${otherUrl}/messages`, 'ada', { message: 'Altro' })).statusCode).toBe(200);
+  } finally {
+    pending.resolve(chatAnswer);
   }
-  await request('POST', `${url}/messages`, 'ada', { message: 'Chiarimento più recente' });
-  const context = answer.mock.calls[5][2]?.context ?? [];
-  expect(context.at(-2)?.content).toContain('Turno 5');
-  expect(context.at(-1)).toEqual({ role: 'assistant', content: chatAnswer });
-  expect(context.some(({ content }) => content.includes('Turno 1'))).toBe(false);
-  const turnNumbers = context.filter(({ role }) => role === 'user')
-    .map(({ content }) => Number(content.match(/Turno (\d+)/)?.[1]));
-  expect(turnNumbers).toEqual([...turnNumbers].sort((a, b) => a - b));
-  expect(turnNumbers.at(-1)).toBe(5);
+  expect((await send).statusCode).toBe(200);
+  expect((await request('POST', `${url}/messages`, 'ada', { message: 'Altro' })).statusCode).toBe(422);
+  expect(answer).toHaveBeenCalledTimes(2);
 });
 
 it('non salva turni incompleti o risposte arrivate dopo la revoca della sessione o la cancellazione', async () => {

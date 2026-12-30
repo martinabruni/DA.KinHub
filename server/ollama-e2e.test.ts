@@ -73,6 +73,7 @@ it.skipIf(process.env.KINHUB_OLLAMA_E2E !== '1')('Ollama e2e: chiarisce omonimia
   })
 
   const discovery = await send('Quali liste ho?')
+  if (discovery.statusCode !== 200) throw new Error(JSON.stringify(discovery.json()))
   expect(discovery.statusCode).toBe(200)
   expect(discovery.json().answer).toContain('Casa')
   expect(discovery.json().answer).not.toMatch(/fixture-home|ID:/i)

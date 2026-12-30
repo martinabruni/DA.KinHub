@@ -5,7 +5,7 @@ import { AuthError, type Identity } from './auth.js';
 import type { Store } from './mcp/store.js';
 
 export class ConversationError extends Error {
-  constructor(readonly code: 'CHAT_NOT_FOUND' | 'INVALID_CHAT' | 'INVALID_CHAT_RECIPIENTS') {
+  constructor(readonly code: 'CHAT_NOT_FOUND' | 'INVALID_CHAT' | 'INVALID_CHAT_RECIPIENTS' | 'TURN_UNCONFIRMED') {
     super(code);
   }
 }
@@ -121,7 +121,7 @@ export function conversationsFor({ db }: Store, identity: Identity) {
       `);
       return rows.map((row) => summary(row, viewer));
     },
-    detail(chatId: string): ChatDetail {
+    detail(chatId: string): Omit<ChatDetail, 'context'> {
       return db.transaction((tx) => {
         const chat = readSummary(tx, viewer, chatId);
         const turns = tx.all<Turn>(sql`
@@ -130,7 +130,7 @@ export function conversationsFor({ db }: Store, identity: Identity) {
         return { ...chat, messages: turns.flatMap((turn) => turnMessages(turn, chat.owner.id)) };
       });
     },
-    create({ title = 'Nuova chat', topic = 'ideas', sharedWithIds }: CreateChat): ChatDetail {
+    create({ title = 'Nuova chat', topic = 'ideas', sharedWithIds }: CreateChat): Omit<ChatDetail, 'context'> {
       return db.transaction((tx) => {
         const id = randomUUID();
         const now = new Date().toISOString();
@@ -163,12 +163,34 @@ export function conversationsFor({ db }: Store, identity: Identity) {
     requireOwner(chatId: string) {
       requireOwner(db, userId, chatId);
     },
-    recordTurn(chatId: string, question: string, answer: string): [ChatMessage, ChatMessage] {
+    replayTurn(chatId: string, requestId: string, question: string) {
+      const request = db.get<Turn | { id: null }>(sql`
+        SELECT t.id, t.question, t.answer, t.created_at AS createdAt
+        FROM chat_turn_requests r LEFT JOIN chat_turns t ON t.id = r.turn_id
+        WHERE r.chat_id = ${chatId} AND r.request_id = ${requestId}
+      `);
+      if (!request) return;
+      if (request.id === null) throw new ConversationError('TURN_UNCONFIRMED');
+      if (request.question !== question) throw new ConversationError('INVALID_CHAT');
+      return { answer: request.answer, messages: turnMessages(request, userId) };
+    },
+    markTurnBeforeWrite(chatId: string, requestId: string) {
+      db.transaction((tx) => {
+        requireOwner(tx, userId, chatId);
+        tx.run(sql`INSERT INTO chat_turn_requests (chat_id, request_id) VALUES (${chatId}, ${requestId})
+          ON CONFLICT (chat_id, request_id) DO NOTHING`);
+      }, write);
+    },
+    recordTurn(chatId: string, question: string, answer: string, requestId?: string): [ChatMessage, ChatMessage] {
       return db.transaction((tx) => {
         requireOwner(tx, userId, chatId);
         const createdAt = new Date().toISOString();
         const { lastInsertRowid } = tx.run(sql`
           INSERT INTO chat_turns (chat_id, question, answer, created_at) VALUES (${chatId}, ${question}, ${answer}, ${createdAt})
+        `);
+        if (requestId) tx.run(sql`
+          INSERT INTO chat_turn_requests (chat_id, request_id, turn_id) VALUES (${chatId}, ${requestId}, ${lastInsertRowid})
+          ON CONFLICT (chat_id, request_id) DO UPDATE SET turn_id = excluded.turn_id
         `);
         tx.run(sql`UPDATE chats SET updated_at = MAX(updated_at, ${createdAt}) WHERE id = ${chatId}`);
         return turnMessages({ id: Number(lastInsertRowid), question, answer, createdAt }, userId);

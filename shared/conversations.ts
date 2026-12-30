@@ -1,3 +1,5 @@
+import type { ChatContext } from './chat-context.js';
+
 export const chatTopics = ['lists', 'plans', 'recipes', 'ideas'] as const;
 export type ChatTopic = (typeof chatTopics)[number];
 
@@ -32,7 +34,8 @@ export type ChatMessage = {
   createdAt: string;
 };
 
-export type ChatDetail = ChatSummary & { messages: ChatMessage[] };
+export type ChatDetail = ChatSummary & { messages: ChatMessage[]; context: ChatContext };
+export type SentTurn = { answer: string; messages: ChatMessage[]; context: ChatContext };
 
 export type CreateChat = { title?: string; topic?: ChatTopic; sharedWithIds?: string[] };
 export type UpdateChat = CreateChat;

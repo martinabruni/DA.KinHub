@@ -9,7 +9,15 @@
     <title>{{name}}</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="sign-in">
+        <div class="sign-in-content">
+          <h1 class="type-title">{{name}}</h1>
+          <p role="status">{{startupStatus}}</p>
+          <p><a href="/">{{reloadApp}}</a> · <a href="/design-system.html">{{openDesignSystem}}</a></p>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

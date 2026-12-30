@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function setup({ alternateCatalog = false } = {}) {
+async function setup({ alternateCatalog = false, chatContextTokens = 1_200 } = {}) {
   const store = openStore(':memory:');
   cleanup.push(() => store.close());
   seedDemo(store, { tenantId, firstUserId, secondUserId });
@@ -127,6 +127,7 @@ async function setup({ alternateCatalog = false } = {}) {
   const exchangeToken = vi.fn(async (_token: string) => mcpToken);
   const chat = createChatApp({
     store,
+    chatContextTokens,
     auth: {
       publicConfig: { strategy: 'entra', tenantId, clientId: 'frontend', chatScope: 'api://chat/Chat.Access' },
       verifyChat,
@@ -165,7 +166,7 @@ async function setup({ alternateCatalog = false } = {}) {
 }
 
 describe('Chat API → agente → MCP', () => {
-  const question = "Mostra le mie liste.";
+  const question = "Mostra le mie liste e dimmi da quale iniziare.";
 
   it('espone solo Entra e non registra endpoint di login locale', async () => {
     const app = await setup();
@@ -266,6 +267,110 @@ describe('Chat API → agente → MCP', () => {
     expect(inferencePayload).not.toContain('Testo interno di prova');
   });
 
+  it('risponde con tutte le liste autorizzate senza un’altra inferenza per il solo elenco', async () => {
+    const app = await setup();
+    for (let index = 1; index <= 23; index++) {
+      app.store.db.run(sql`INSERT INTO lists (id, name, owner_id)
+        VALUES (${'inventory-fixture-' + index}, ${'Lista ' + index}, ${`${tenantId}:${firstUserId}`})`);
+    }
+    const response = await app.ask('puoi dirmi le mie liste?');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().answer.split('\n')).toEqual([
+      'Le tue liste:', '• «Casa»', ...Array.from({ length: 23 }, (_, index) => `Lista ${index + 1}`).sort().map((name) => `• «${name}»`),
+    ]);
+    expect(app.modelRequests).toHaveLength(1);
+  });
+
+  it.each([
+    ['che liste ci sono?', '{"listName":""}'],
+    ['che liste ho?', '{"listName":"","itemTexts":[]}'],
+  ])('tratta un selettore vuoto come inventario per «%s» dopo un saluto', async (message, args) => {
+    const app = await setup();
+    app.store.db.run(sql`INSERT INTO lists (id, name, owner_id) VALUES ('private-fixture', 'Lista privata', 'another-owner')`);
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const send = (text: string) => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers, payload: { message: text },
+    });
+    app.setToolCalls([]);
+    const greeting = await send('ciao');
+    expect(greeting.statusCode).toBe(200);
+    app.setToolCalls([{
+      id: 'empty_inventory_selector', type: 'function', function: { name: 'resolve_list', arguments: args },
+    }]);
+
+    const inventory = await send(message);
+
+    expect(inventory.statusCode).toBe(200);
+    expect(inventory.json().answer).toBe('Hai una sola lista: «Casa».');
+    expect(app.modelRequests).toHaveLength(2);
+    expect(app.modelRequests[1].messages.slice(1)).toEqual([
+      { role: 'user', content: 'ciao' },
+      { role: 'assistant', content: greeting.json().answer },
+      { role: 'user', content: message },
+    ]);
+    expect(app.mcpMethods.filter((method) => method === 'tools/call')).toHaveLength(1);
+  });
+
+  it('rifiuta selettori malformati e gruppi di strumenti con scritture prima di chiamare MCP', async () => {
+    const app = await setup();
+    const resolver = {
+      id: 'invalid_empty_selector', type: 'function',
+      function: { name: 'resolve_list', arguments: '{"listName":"","itemTexts":[]}' },
+    };
+    app.setToolCalls([resolver]);
+    expect((await app.ask('Elimina quella lista.')).json().error.code).toBe('UNSUPPORTED_REQUEST');
+    app.setToolCalls([{ ...resolver, function: { ...resolver.function, arguments: '{"listName":42}' } }]);
+    expect((await app.ask('che liste ho?')).json().error.code).toBe('UNSUPPORTED_REQUEST');
+    app.setToolCalls([resolver, {
+      id: 'unrequested_write', type: 'function', function: { name: 'create_list', arguments: '{"name":"Non creare"}' },
+    }]);
+    expect((await app.ask('che liste ci sono?')).json().error.code).toBe('UNSUPPORTED_REQUEST');
+    expect(app.mcpMethods).not.toContain('tools/call');
+  });
+
+  it.each([
+    ['senza strumento', []],
+    ['con un riferimento alla lista precedente', [{
+      id: 'previous_list',
+      type: 'function',
+      function: { name: 'resolve_list', arguments: '{"listName":"Casa"}' },
+    }]],
+  ] as const)('ricontrolla tutte le liste per un inventario ripetuto %s', async (_label, modelCalls) => {
+    const app = await setup();
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const send = () => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers, payload: { message: 'che liste ci sono?' },
+    });
+    expect((await send()).json().answer).toBe('Hai una sola lista: «Casa».');
+    app.store.db.run(sql`INSERT INTO lists (id, name, owner_id)
+      VALUES ('new-inventory-fixture', 'Spesa', ${`${tenantId}:${firstUserId}`})`);
+    app.setToolCalls([...modelCalls]);
+
+    const refreshed = await send();
+
+    expect(refreshed.statusCode).toBe(200);
+    expect(refreshed.json().answer).toBe('Le tue liste:\n• «Casa»\n• «Spesa»');
+    expect(app.modelRequests).toHaveLength(2);
+    expect(app.mcpMethods.filter((method) => method === 'tools/call')).toHaveLength(2);
+  });
+
+  it('legge le voci effettive dopo aver identificato la lista in «che voci ha?»', async () => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa' WHERE id = 'demo-list-ada'`);
+    app.setToolCalls([{
+      id: 'resolve_spesa_from_history', type: 'function',
+      function: { name: 'resolve_list', arguments: '{"name":"Spesa"}' },
+    }]);
+
+    const response = await app.ask('che voci ha?');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().answer).toContain('Voci di «Spesa»:');
+    expect(response.json().answer).toContain('Riordinare lo studio');
+    expect(app.modelRequests).toHaveLength(1);
+    expect(app.mcpMethods.filter((method) => method === 'tools/call')).toHaveLength(2);
+  });
+
   it('scopre e invoca dal catalogo MCP un’operazione KinList di scrittura', async () => {
     const app = await setup();
     const createListCall = {
@@ -299,6 +404,90 @@ describe('Chat API → agente → MCP', () => {
     const newList = app.store.db.get<{ id: string }>(sql`SELECT id FROM lists WHERE name = 'Nuova lista'`);
     expect(newList).toBeTruthy();
     expect(app.store.db.get(sql`SELECT id FROM list_items WHERE list_id = ${newList!.id} AND text = 'Prima voce'`)).toBeTruthy();
+  });
+
+  it.each([
+    'nomi diretti nei tool', 'risoluzione nella stessa chiamata', 'comando esplicito senza inferenza',
+  ])('completa un turno con voci per liste esistenti e nuove (%s)', async (mode) => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa' WHERE id = 'demo-list-ada'`);
+    app.store.db.run(sql`DELETE FROM list_items WHERE list_id = 'demo-list-ada'`);
+    const tool = (id: string, name: string, args: object): FakeToolCall => ({
+      id, type: 'function', function: { name, arguments: JSON.stringify(args) },
+    });
+    const shopping = ['camomilla', 'evidenziatori', 'lampadina', 'salsicce', 'alici'];
+    const explicit = mode === 'comando esplicito senza inferenza';
+    const calls = [
+      ...(mode === 'risoluzione nella stessa chiamata' ? [tool('find_shopping', 'resolve_list', { name: 'Spesa' })] : []),
+      ...shopping.map((text, index) => tool(`shopping_${index}`, 'create_item', { listName: 'Spesa', text })),
+      tool('create_house', 'create_list', { name: 'Casa' }),
+      tool('add_vacuum', 'create_item', { listName: 'Casa', text: 'aspirapolvere' }),
+      tool('add_mop', 'create_item', { listName: 'Casa', text: 'straccio' }),
+      tool('create_misc', 'create_list', { name: 'Varie' }),
+      tool('add_car', 'create_item', { listName: 'Varie', text: 'pulire macchina' }),
+    ];
+    app.setToolCalls(explicit ? [] : calls);
+    app.setModelAnswer('Ho aggiornato Spesa e creato Casa e Varie con le voci richieste.');
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const requestId = crypto.randomUUID();
+
+    const send = () => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers,
+      payload: {
+        requestId,
+        message: explicit
+          ? 'aggiungi camomilla, evidenziatori, lampadina, salsicce, alici alla lista spesa, poi crea una nuova lista chiamata Casa e mettici aspirapolvere, straccio. Poi crea una nuova lista chiamata Varie e mettici pulire macchina'
+          : 'Nella lista Spesa aggiungi camomilla, evidenziatori, lampadina, salsicce e alici. Crea anche Casa con aspirapolvere e straccio, e Varie con pulire macchina.',
+      },
+    });
+    const response = await send();
+
+    expect(response.statusCode).toBe(200);
+    const callsBeforeReplay = app.mcpMethods.length;
+    expect((await send()).json()).toEqual(response.json());
+    expect(app.mcpMethods).toHaveLength(callsBeforeReplay);
+    expect(app.store.db.all(sql`SELECT l.name, i.text FROM lists l JOIN list_items i ON i.list_id = l.id
+      WHERE l.owner_id = ${`${tenantId}:${firstUserId}`}
+      ORDER BY l.name, i.position`)).toEqual([
+      { name: 'Casa', text: 'aspirapolvere' },
+      { name: 'Casa', text: 'straccio' },
+      ...shopping.map((text) => ({ name: 'Spesa', text })),
+      { name: 'Varie', text: 'pulire macchina' },
+    ]);
+    if (explicit) {
+      expect(response.json().answer).toBe('Ho aggiunto le voci a «Spesa» e creato «Casa» e «Varie» con le voci richieste.');
+      expect(app.modelRequests).toHaveLength(0);
+      return;
+    }
+    expect(response.json().answer).toBe('Ho aggiornato Spesa e creato Casa e Varie con le voci richieste.');
+    expect(app.modelRequests).toHaveLength(2);
+    const results = app.modelRequests[1].messages.filter(({ role }) => role === 'tool');
+    expect(results.map(({ tool_call_id }) => tool_call_id)).toEqual(calls.map(({ id }) => id));
+    for (const [index, call] of calls.entries()) {
+      const resultKey = call.function.name === 'create_item' ? 'item' : 'list';
+      expect(JSON.parse(results[index].content!)).toHaveProperty(resultKey);
+    }
+  });
+
+  it('restituisce l’errore dello strumento senza lasciare la chat occupata', async () => {
+    const app = await setup();
+    app.store.db.run(sql`UPDATE lists SET name = 'Spesa', owner_id = NULL, legacy_readonly = 1,
+      family_id = (SELECT family_id FROM members WHERE user_id = ${`${tenantId}:${firstUserId}`})
+      WHERE id = 'demo-list-ada'`);
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const send = (message: string) => app.chat.inject({
+      method: 'POST', url: `${created.headers.location}/messages`, headers,
+      payload: { message, requestId: crypto.randomUUID() },
+    });
+
+    const failure = await send('Aggiungi camomilla alla lista Spesa, poi crea una nuova lista chiamata Casa e mettici straccio');
+
+    expect(failure.statusCode).toBe(403);
+    expect(failure.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect(failure.json()).not.toHaveProperty('answer');
+    expect(app.store.db.get(sql`SELECT id FROM lists WHERE name = 'Casa'`)).toBeUndefined();
+    expect(app.store.db.get(sql`SELECT id FROM list_items WHERE text = 'camomilla'`)).toBeUndefined();
+    expect((await send('Quali liste ho?')).json().answer).toBe('Hai una sola lista: «Spesa» (storica).');
   });
 
   it('risolve un nome unico prima di mutare e tiene l’ID fuori dalla risposta utente', async () => {
@@ -366,7 +555,7 @@ describe('Chat API → agente → MCP', () => {
 
     expect(deniedCommand.statusCode).toBe(200);
     expect(app.modelRequests).toHaveLength(2);
-    expect(app.modelRequests[1].messages.at(-3)).toMatchObject({
+    expect(app.modelRequests[1].messages.at(-2)).toMatchObject({
       role: 'assistant',
       tool_calls: [expect.objectContaining({ function: expect.objectContaining({ name: 'resolve_list' }) })],
     });
@@ -400,6 +589,56 @@ describe('Chat API → agente → MCP', () => {
     expect(app.store.db.get(sql`SELECT id FROM list_items WHERE list_id IN ('demo-list-ada', 'duplicate-house') AND text = 'Prenotare il treno'`)).toBeUndefined();
   });
 
+  it('invia al modello tutta la cronologia in ordine, una sola volta prima della nuova domanda', async () => {
+    const app = await setup({ chatContextTokens: 16_000 });
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const chatUrl = created.headers.location!;
+    const chatId = created.json().id;
+    const turns = Array.from({ length: 7 }, (_, index) => ({
+      question: `Domanda ${index}: ${'ü'.repeat(index === 0 ? 1_300 : 2)}`,
+      answer: `Risposta ${index}`,
+    }));
+    // Load persisted turns as they would be present in a database from before the cap.
+    for (const { question, answer } of turns) {
+      app.store.db.run(sql`INSERT INTO chat_turns (chat_id, question, answer, created_at)
+        VALUES (${chatId}, ${question}, ${answer}, '2026-01-01T10:00:00Z')`);
+    }
+    const message = 'Mostra le liste e dimmi da quale iniziare.';
+    const result = await app.chat.inject({ method: 'POST', url: `${chatUrl}/messages`, headers, payload: { message } });
+    expect(result.statusCode).toBe(200);
+    const [initial, followup] = app.modelRequests;
+    expect(initial.messages[0].role).toBe('system');
+    expect(initial.messages.slice(1)).toEqual([
+      ...turns.flatMap(({ question, answer }) => [
+        { role: 'user', content: question }, { role: 'assistant', content: answer },
+      ]),
+      { role: 'user', content: message },
+    ]);
+    expect(followup.messages.slice(0, -2)).toEqual(initial.messages);
+    expect(followup.messages.at(-1)?.role).toBe('tool');
+  });
+
+  it('non ripete una mutazione se il turno non ha potuto confermarla', async () => {
+    const app = await setup();
+    const created = await app.chat.inject({ method: 'POST', url: '/api/chats', headers, payload: {} });
+    const chatUrl = created.headers.location!;
+    app.setToolCalls([{
+      id: 'create_before_revocation', type: 'function',
+      function: { name: 'create_list', arguments: '{"name":"Lista da confermare"}' },
+    }]);
+    app.verifyChat.mockResolvedValueOnce({ tenantId, objectId: firstUserId })
+      .mockRejectedValueOnce(new AuthError('UNAUTHENTICATED'));
+    const payload = { message: 'Crea la lista Lista da confermare.', requestId: crypto.randomUUID() };
+    const send = () => app.chat.inject({ method: 'POST', url: `${chatUrl}/messages`, headers, payload });
+    expect((await send()).statusCode).toBe(401);
+    const retry = await send();
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json().error.code).toBe('TURN_UNCONFIRMED');
+    expect(app.store.db.all(sql`SELECT id FROM lists WHERE name = 'Lista da confermare'`)).toHaveLength(1);
+    expect(app.store.db.all(sql`SELECT id FROM chat_turns`)).toEqual([]);
+    expect(app.modelRequests).toHaveLength(2);
+  });
+
   it('chiede un indizio quando la ricerca non trova liste accessibili', async () => {
     const app = await setup();
     app.setToolCalls([{
@@ -418,7 +657,7 @@ describe('Chat API → agente → MCP', () => {
     const app = await setup();
     app.setModelAnswer('La tua lista è Casa (ID: demo-list-ada).');
     app.setToolCalls([listsCall]);
-    const response = await app.ask('Mostra le mie liste');
+    const response = await app.ask(question);
     expect(response.statusCode).toBe(200);
     expect(response.json().answer).toContain('Casa');
     expect(response.json().answer).not.toContain('demo-list-ada');
@@ -429,7 +668,7 @@ describe('Chat API → agente → MCP', () => {
     app.store.db.run(sql`INSERT INTO lists (id, name, owner_id) VALUES ('dollar-list', '$&', ${`${tenantId}:${firstUserId}`})`);
     app.setModelAnswer('Ho trovato ID: dollar-list.');
     app.setToolCalls([listsCall]);
-    const response = await app.ask('Mostra le mie liste.');
+    const response = await app.ask(question);
     expect(response.json()).toEqual({ answer: 'Ho trovato «$&».' });
   });
 

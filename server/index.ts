@@ -32,6 +32,7 @@ async function main() {
   const chat = createChatApp({
     auth,
     store,
+    chatContextTokens: env.model.CHAT_CONTEXT_TOKENS,
     agent: createLocalAgent({
       mcpUrl: `${mcpUrl}/mcp`,
       model: env.model && {

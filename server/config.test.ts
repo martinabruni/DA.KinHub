@@ -9,6 +9,7 @@ function configure(values: Record<string, string>) {
   vi.stubEnv('AUTH_STRATEGY', 'entra');
   vi.stubEnv('MODEL_BASE_URL', undefined);
   vi.stubEnv('MODEL_NAME', undefined);
+  vi.stubEnv('CHAT_CONTEXT_TOKENS', undefined);
   vi.stubEnv('KINHUB_HOST', '127.0.0.1');
   vi.stubEnv('KINHUB_CONTAINER_BIND', 'false');
   vi.stubEnv('TLS_CERT_PATH', undefined);
@@ -75,7 +76,15 @@ describe('container and host model networking configuration', () => {
     expect(readServerEnvironment().model).toMatchObject({
       MODEL_BASE_URL: 'http://127.0.0.1:11434/v1',
       MODEL_NAME: 'qwen3:1.7b',
+      CHAT_CONTEXT_TOKENS: 1_200,
     });
+  });
+
+  it('accepts a configured conversation budget and rejects invalid values', () => {
+    configure({ CHAT_CONTEXT_TOKENS: '2400' });
+    expect(readServerEnvironment().model.CHAT_CONTEXT_TOKENS).toBe(2400);
+    configure({ CHAT_CONTEXT_TOKENS: '1.5' });
+    expect(() => readServerEnvironment()).toThrow(/CHAT_CONTEXT_TOKENS/);
   });
 });
 

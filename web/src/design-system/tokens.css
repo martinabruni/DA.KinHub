@@ -1,139 +1,109 @@
-@import "tailwindcss";
+:root {
+  /* Primitive scales from Figcraft. Keep lengths in rem so text zoom can reflow the UI. */
+  --space-1: calc(.25rem * var(--theme-spacing-scale));
+  --space-2: calc(2 * var(--space-1));
+  --space-3: calc(3 * var(--space-1));
+  --space-4: calc(4 * var(--space-1));
+  --space-8: calc(8 * var(--space-1));
+  --radius-sm: .5rem;
+  --radius-md: .75rem;
+  --radius-lg: 1.25rem;
+  --radius-round: 50%;
+  --size-control: 2.75rem;
+  --size-icon: 1.5rem;
+  --size-avatar: 2rem;
+  --size-topic: calc(var(--size-avatar) + var(--space-1));
+  --stroke-default: 1px;
+  --stroke-selected: 2px;
+  --stroke-icon: 1.75;
+  --opacity-divider: 32%;
+  --opacity-placeholder: 65%;
+  --opacity-muted: 75%;
+  --opacity-scrim: 48%;
+  --opacity-hover: 8%;
+  --opacity-active: 14%;
+  --filter-disabled: grayscale(.4);
+  --motion-fast: 160ms;
+  --motion-standard: 240ms;
+  --motion-toast: 2160ms;
+  --motion-spin: 900ms;
+  --motion-ease-out: ease-out;
+  --motion-distance: var(--space-1);
 
-@theme {
-  --spacing: 0.25rem;
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1.3333;
-  --text-sm: 0.875rem;
-  --text-sm--line-height: 1.4286;
-  --text-base: 1rem;
-  --text-base--line-height: 1.5;
-  --text-lg: 1.125rem;
-  --text-lg--line-height: 1.3333;
-  --text-xl: 1.25rem;
-  --text-xl--line-height: 1.4;
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
-  --radius-2xl: 1.25rem;
-  --container-sign-in: 24rem;
-  --container-transcript: 50rem;
-  --container-composer: 46rem;
-  --container-navigation: 25rem;
+  --font-ui: var(--theme-font-family, "Inter Variable", Inter, system-ui, sans-serif);
+  --font-code: ui-monospace, monospace;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --type-title: var(--weight-semibold) 1.5rem / 2rem var(--font-ui);
+  --type-section: var(--weight-semibold) 1.125rem / 1.5rem var(--font-ui);
+  --type-body: var(--weight-regular) 1rem / 1.5rem var(--font-ui);
+  --type-caption: var(--weight-regular) .75rem / 1rem var(--font-ui);
+
+  /* Layout aliases: the reference frame is 360 × 720, with a 16 px safe inset. */
+  --screen-inset: var(--space-4);
+  --screen-gap: var(--space-3);
+  --screen-start: max(var(--screen-inset), env(safe-area-inset-left));
+  --screen-end: max(var(--screen-inset), env(safe-area-inset-right));
+  --screen-top: max(var(--screen-inset), env(safe-area-inset-top));
+  --screen-bottom: max(var(--screen-inset), env(safe-area-inset-bottom));
+  --layout-side: 19rem;
+  --sign-in-max: 22.5rem;
+  --heading-size: calc(var(--size-control) + 2 * var(--space-1));
+  --composer-gap: var(--space-2);
+  --composer-text-max: 7.5rem;
+  /* At the 360px Figcraft reference, these caps are approximately 240px and 248px. */
+  --bubble-user-max: calc(100vi * 2 / 3);
+  --bubble-assistant-max: 69vi;
+  --notice-max: 19rem;
+  --toast-width: 14.5rem;
+  --toast-layer: 1;
+  --account-width: 14.25rem;
+  --dialog-width: 19.5rem;
+  --dialog-inset: calc(var(--space-4) + var(--space-2));
+  --category-size: calc(var(--size-control) + var(--space-3));
+  --catalog-max: 64rem;
+  --catalog-card-min: 17rem;
+  --swatch-size: var(--size-avatar);
+  --focus-width: var(--stroke-selected);
+  --focus-offset: var(--stroke-selected);
+  --workspace-columns: minmax(0, 1fr);
+  --workspace-gap: 0;
+  --sessions-when-chat: none;
+  --thread-when-sessions: none;
+  --sessions-end-pad: 0;
+  --sessions-end-stroke: 0;
 }
 
-@theme inline {
-  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--on-primary);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--on-muted);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--on-accent);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--on-destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-chrome: var(--chrome);
-}
-
-@layer base {
+/* Media queries cannot read custom properties. Set all desktop layout aliases at this breakpoint. */
+@media (min-width: 48rem) {
   :root {
-    color-scheme: light dark;
-    --background: light-dark(#fff, #211d29);
-    --foreground: light-dark(#282039, #f3eff8);
-    --chrome-light: #f9f8ff;
-    --chrome: light-dark(var(--chrome-light), #211d29);
-    --sidebar: light-dark(#f6f2fd, #2a2434);
-    --card: light-dark(#fff, #302a3b);
-    --primary: light-dark(#542dd0, #bba7ff);
-    --on-primary: light-dark(#fff, #241747);
-    --secondary: light-dark(#ede5ff, #3a304e);
-    --muted: light-dark(#f3f0f8, #383143);
-    --on-muted: light-dark(#615971, #c5bbd2);
-    --accent: light-dark(#ede5ff, #45385b);
-    --on-accent: light-dark(#482597, #e4d8ff);
-    --destructive: light-dark(#9e2245, #ff9aad);
-    --on-destructive: light-dark(#fff, #38121e);
-    --border: light-dark(#e4ddee, #4a4055);
-    --input: light-dark(#aa9db9, #71647e);
-    --ring: var(--primary);
-    --control-sm: calc(var(--spacing) * 8);
-    --control-md: calc(var(--spacing) * 10);
-    --control-lg: calc(var(--spacing) * 12);
-    --focus-width: calc(var(--spacing) / 2);
-    --keyline: calc(var(--spacing) / 4);
-    --safe-top: env(safe-area-inset-top);
-    --safe-bottom: env(safe-area-inset-bottom);
-    --safe-left: env(safe-area-inset-left);
-    --safe-right: env(safe-area-inset-right);
-    color: var(--foreground);
-    background: var(--chrome);
-    font-family: var(--font-sans);
+    --workspace-columns: var(--layout-side) minmax(0, 1fr);
+    --workspace-gap: var(--space-4);
+    --sessions-when-chat: flex;
+    --thread-when-sessions: flex;
+    --sessions-end-pad: var(--space-4);
+    --sessions-end-stroke: var(--stroke-default);
+    --bubble-pane-max: 85%;
+    --bubble-user-max: min(var(--bubble-pane-max), 60ch);
+    --bubble-assistant-max: min(var(--bubble-pane-max), 65ch);
   }
-
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] { color-scheme: dark; }
-
-  *, ::before, ::after { border-color: var(--border); }
-  button:not(:disabled), select:not(:disabled) { cursor: pointer; }
-  :focus-visible { outline: var(--focus-width) solid var(--ring); outline-offset: var(--focus-width); }
 }
 
-@layer components {
-  [data-ui-button] {
-    --button-block: var(--control-md);
-    --button-padding: calc(var(--spacing) * 4);
-    --button-gap: calc(var(--spacing) * 2);
-    --button-icon: calc(var(--spacing) * 4);
-    --button-text: var(--text-sm);
-    --button-stacked-text: var(--text-xs);
-    block-size: var(--button-block);
-    padding-inline: var(--button-padding);
-    gap: var(--button-gap);
-    font-size: var(--button-text);
-    line-height: var(--text-xs--line-height);
-  }
-
-  [data-ui-button][data-size="sm"] {
-    --button-block: var(--control-sm);
-    --button-padding: calc(var(--spacing) * 3);
-    --button-gap: calc(var(--spacing) * 1.5);
-    --button-icon: calc(var(--spacing) * 3.5);
-    --button-text: var(--text-xs);
-  }
-
-  [data-ui-button][data-size="lg"] {
-    --button-block: var(--control-lg);
-    --button-padding: calc(var(--spacing) * 5);
-    --button-icon: calc(var(--spacing) * 4.5);
-    --button-text: var(--text-base);
-    --button-stacked-text: var(--text-sm);
-  }
-
-  [data-ui-button][data-layout="icon"] {
-    inline-size: var(--button-block);
-    padding-inline: 0;
-  }
-
-  [data-ui-button][data-layout="stacked"] {
-    padding-inline: calc(var(--spacing) * 1);
-    gap: calc(var(--button-gap) / 2);
-    font-size: var(--button-stacked-text);
-  }
-
-  [data-ui-button] :where(svg) {
-    inline-size: var(--button-icon);
-    block-size: var(--button-icon);
-  }
+:root, [data-theme] {
+  /* Semantic roles and their component aliases resolve inside each theme scope. */
+  --color-on-primary: var(--color-surface);
+  --color-muted: color-mix(in srgb, var(--color-text) var(--opacity-muted), var(--color-surface));
+  --color-placeholder: color-mix(in srgb, var(--color-text) var(--opacity-placeholder), var(--color-surface));
+  --color-divider: color-mix(in srgb, var(--color-border) var(--opacity-divider), transparent);
+  --color-overlay: color-mix(in srgb, var(--color-scrim) var(--opacity-scrim), transparent);
+  --color-hover: color-mix(in srgb, var(--color-primary) var(--opacity-hover), var(--color-surface));
+  --color-selected: color-mix(in srgb, var(--color-primary) var(--opacity-active), var(--color-surface));
+  --color-focus: var(--color-primary);
+  --button-bg: var(--color-primary);
+  --button-fg: var(--color-on-primary);
+  --field-bg: var(--color-surface);
+  --field-border: var(--color-border);
+  --bubble-user-bg: var(--color-primary);
+  --bubble-user-fg: var(--color-on-primary);
+  --bubble-assistant-border: var(--color-border);
 }

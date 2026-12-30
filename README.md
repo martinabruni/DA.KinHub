@@ -13,7 +13,7 @@ npm run seed
 npm start
 ```
 
-Apri `http://localhost:8443` e accedi con Microsoft. Il database predefinito è `./data/kinhub-local.sqlite`, mantenuto per compatibilità con il volume Compose esistente. Crea una chat per iniziare. In alto puoi scegliere il tema di sistema (predefinito), Chiaro o Scuro.
+Apri `http://localhost:8443` e accedi con Microsoft. Il database predefinito è `./data/kinhub-local.sqlite`, mantenuto per compatibilità con il volume Compose esistente. La nuova chat resta una bozza fino al primo invio. Puoi scegliere il tema dalle impostazioni dell’account, accessibili dall’avatar accanto al compositore.
 
 Il flusso delle conversazioni usa le API persistenti `/api/chats` e `/api/chats/:id/messages`; il messaggio viene mostrato come attività in corso e la risposta appare completa al termine. I testi delle API e dell’interfaccia sono nel catalogo condiviso [`shared/i18n/it.ts`](shared/i18n/it.ts).
 
@@ -38,10 +38,8 @@ All’avvio, una migrazione SQLite versionata e transazionale copia i record leg
 
 ## Design system
 
-- Apri [Design System](http://localhost:8443/design-system.html) per vedere palette e componenti e provare i tre layout della chat su desktop e telefono. Il canvas usa dati dimostrativi isolati: non è la PWA autenticata e non persiste le modifiche.
-- [`tokens.css`](web/src/design-system/tokens.css) definisce la palette chiara/scura per ruolo, le famiglie e la scala tipografica, la griglia di spaziatura, i raggi e le misure dei controlli. Riusa le classi Tailwind collegate ai token, ad esempio `bg-sidebar`, `text-muted-foreground`, `rounded-lg` e `p-4`.
-- [`Text`](web/src/design-system/typography.tsx) separa l’elemento semantico (`as`) dallo stile (`variant`, `tone`); [`Flow`](web/src/design-system/flow.tsx) gestisce righe e colonne con `direction`, `gap`, `align` e `justify`.
-- I componenti shadcn sono in [`components/ui`](web/src/components/ui). In [`Button`](web/src/components/ui/button.tsx), `variant` definisce l’aspetto, `size` l’altezza e la scala di testo/icona (`sm`, `md`, `lg`), `layout` la disposizione (`inline`, `icon`, `stacked`).
+- Apri [Design System](http://localhost:8443/design-system.html) per provare gli stessi [componenti](web/src/design-system/components.tsx) della PWA con dati dimostrativi. Scala tipografica, spazi, raggi, misure e alias semantici sono in [`tokens.css`](web/src/design-system/tokens.css).
+- Per aggiungere un tema, inserisci una voce in [`themes.ts`](web/src/design-system/themes.ts) con un ID in kebab-case (`system` è riservato), un’etichetta, lo schema (`light`/`dark`) e i colori richiesti da `ThemeColors`. Puoi anche impostare `fontFamily` e `spacingScale` per cambiare carattere e densità. CSS, selettore e campioni del catalogo derivano dal registro. Controlla il contrasto di testo, primario, bordi e stati sulla nuova superficie; `systemThemes` definisce i temi usati seguendo le preferenze del dispositivo.
 
 ## Rete e inferenza
 
@@ -54,6 +52,12 @@ llama-server -m /percorso/modello.gguf --alias qwen3:1.7b --jinja --host 127.0.0
 ```
 
 Il modello deve supportare il tool calling. KinHub invia la domanda e le definizioni scoperte tramite MCP come metadati degli strumenti, quindi esegue le chiamate autorizzate e restituisce i risultati al modello come messaggi `role: "tool"` con il rispettivo `tool_call_id`. Se llama.cpp restituisce la chiamata come oggetto JSON in `content`, KinHub la valida e le assegna un ID prima di invocare MCP. Il modello formula la risposta finale. Le credenziali rimangono tra Chat API e MCP.
+
+`CHAT_CONTEXT_TOKENS` (default `1200`) è il budget **netto** per la cronologia della sessione più il nuovo messaggio. KinHub non dispone del tokenizer del runtime: per ogni messaggio stima un token per byte UTF-8 più 16 per ruolo e delimitatori. È una stima prudenziale per Qwen3 e tokenizer con fallback a byte. Se l’invio supera il budget, l’API risponde con `CHAT_CONTEXT_LIMIT` prima di invocare il modello o salvare il turno. La cronologia resta leggibile e l’utente può continuare in una nuova chat.
+
+Dimensiona il budget netto rispetto al contesto **effettivo** allocato dal runtime. Per il catalogo MCP di KinHub e il budget di default, usa almeno 8192 token come punto di partenza: il resto della finestra serve al prompt di sistema, agli schemi MCP, ai risultati degli strumenti e a un massimo di 1024 token di generazione per chiamata. Per una richiesta di sola enumerazione delle liste, quando il modello seleziona `list_lists`, KinHub mostra il risultato MCP senza una seconda inferenza. Altre operazioni con più passaggi o risultati MCP particolarmente grandi possono richiedere più spazio. Per Ollama controlla `context_length` in `GET /api/ps` quando il modello è caricato; usa `OLLAMA_CONTEXT_LENGTH` sul servizio Ollama o `num_ctx` nel Modelfile. L’API compatibile OpenAI non cambia la finestra del modello.
+
+L’istanza KinHub serve un turno alla volta per sessione e restituisce `CHAT_BUSY` agli invii concorrenti. Per riprovare un invio usa lo stesso `requestId`: l’API restituisce il turno già salvato oppure, se uno strumento di scrittura potrebbe essere stato eseguito senza conferma, risponde con `TURN_UNCONFIRMED`.
 
 ## Configurazione Microsoft Entra External ID
 
