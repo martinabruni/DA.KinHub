@@ -180,7 +180,7 @@ export function App() {
       {writable && <div id={contextNoticeId} className="context-warning">
         {hub.contextWarning && <>
           <Notice tone="warning">{hub.contextWarning}</Notice>
-          {view.kind === "chat" && <Button variant="outline" onClick={hub.continueInNewChat}>Continua in una nuova chat</Button>}
+          {view.kind === "chat" && <Button onClick={hub.continueInNewChat}>Nuova Chat</Button>}
         </>}
       </div>}
       {writable ? <Composer value={hub.draft} onChange={hub.setDraft} onSend={() => {

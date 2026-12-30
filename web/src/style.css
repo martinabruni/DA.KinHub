@@ -75,8 +75,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  margin-inline-end: calc(var(--size-control) + var(--composer-gap));
 }
 .context-warning:empty { display: none; }
+.context-warning .notice {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.context-warning .button { max-inline-size: 100%; }
 .toast-region {
   position: fixed;
   inset-block-start: var(--screen-top);
