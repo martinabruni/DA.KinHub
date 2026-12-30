@@ -33,6 +33,11 @@ export class AgentError extends Error {
 const knownToolName = z.enum(chatToolNames);
 const toolNameSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const toolArgumentsSchema = z.record(z.string(), z.unknown());
+const emptyListSelector = z.strictObject({
+  name: z.string().trim().length(0).optional(),
+  listName: z.string().trim().length(0).optional(),
+  itemTexts: z.tuple([]).optional(),
+});
 const modelChoiceSchema = z.object({
   choices: z.tuple([z.object({
     finish_reason: z.string().nullish(),
@@ -298,8 +303,9 @@ async function answerWithModel(
   const resolvedListIds = new Set<string>();
   const createdListIds = new Set<string>();
   const listNames = new Map<string, string>();
-  const listInventory = /^(?:(?:(?:puoi|potresti)\s+(?:dirmi|mostrarmi|elencarmi)|mostra(?:mi)?|elenca(?:mi)?|quali sono)\s+le\s+(?:mie\s+)?liste|quali liste ho)[?!.]*$/iu
-    .test(message.trim());
+  const question = message.trim().replace(/[?!.]+$/, "");
+  const listInventory = /^(?:che|quali)\s+liste\s+(?:ho|ci\s+sono)$/iu.test(question) ||
+    /^(?:(?:puoi|potresti)\s+(?:dirmi|mostrarmi|elencarmi)|mostra(?:mi)?|elenca(?:mi)?|quali sono)\s+le\s+(?:mie\s+)?liste$/iu.test(question);
   const clarified = clarifiedSelector(run.context, message);
   if (clarified && toolSchemas.has("resolve_list")) {
     const result = await callTool({
@@ -360,7 +366,9 @@ async function answerWithModel(
     const bareCall = nativeCalls?.length ? undefined : readBareToolCall(content, round, toolSchemas);
     const calls = bareCall ? [bareCall] : nativeCalls ?? [];
     if (!calls.length) {
-      return publicAnswer(content, listNames);
+      if (round !== 0 || !listInventory || !toolSchemas.has("list_lists")) return publicAnswer(content, listNames);
+      // Refresh an explicit inventory even if the model just repeats a previous answer.
+      calls.push({ id: "kinhub_inventory", type: "function", function: { name: "list_lists", arguments: "{}" } });
     }
     if (round === maxToolRounds || calls.length > tools.length) throw new AgentError("UNSUPPORTED_REQUEST");
 
@@ -371,7 +379,10 @@ async function answerWithModel(
         const parameters = toolSchemas.get(call.function.name);
         if (seenIds.has(call.id) || !parameters) throw new Error();
         const parsedArgs = toolArgumentsSchema.parse(JSON.parse(call.function.arguments));
-        const args = call.function.name === "resolve_list"
+        const inventorySchema = listInventory && calls.length === 1 && call.function.name === "resolve_list"
+          ? toolSchemas.get("list_lists")
+          : undefined;
+        let args = call.function.name === "resolve_list"
           ? repairResolverArguments(
             typeof parsedArgs.listName === "string"
               ? { ...parsedArgs, name: parsedArgs.name ?? parsedArgs.listName, listName: undefined }
@@ -381,8 +392,15 @@ async function answerWithModel(
           : parsedArgs;
         if (args.listName === undefined) delete args.listName;
         validator ??= new AjvJsonSchemaValidator();
-        const validation = validator.getValidator(parameters)(args);
-        if (!validation.valid) throw new Error();
+        const emptyInventorySelector = inventorySchema && emptyListSelector.safeParse(parsedArgs).success;
+        if (!emptyInventorySelector && !validator.getValidator(parameters)(args).valid) throw new Error();
+        if (inventorySchema) {
+          // A standalone inventory has no target, even if the model recalls a list from history.
+          // Empty selectors have no lookup to validate; all other model arguments were validated above.
+          args = {};
+          if (!validator.getValidator(inventorySchema)(args).valid) throw new Error();
+          call.function.name = "list_lists";
+        }
         call.function.arguments = JSON.stringify(args);
         seenIds.add(call.id);
         return { call, selection: { name: call.function.name, arguments: args } };

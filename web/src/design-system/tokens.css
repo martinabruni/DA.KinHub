@@ -51,8 +51,9 @@
   --heading-size: calc(var(--size-control) + 2 * var(--space-1));
   --composer-gap: var(--space-2);
   --composer-text-max: 7.5rem;
-  --bubble-user: 15rem;
-  --bubble-assistant: 15.5rem;
+  /* At the 360px Figcraft reference, these caps are approximately 240px and 248px. */
+  --bubble-user-max: calc(100vi * 2 / 3);
+  --bubble-assistant-max: 69vi;
   --notice-max: 19rem;
   --toast-width: 14.5rem;
   --toast-layer: 1;
@@ -82,8 +83,9 @@
     --thread-when-sessions: flex;
     --sessions-end-pad: var(--space-4);
     --sessions-end-stroke: var(--stroke-default);
-    --bubble-user: 52ch;
-    --bubble-assistant: 65ch;
+    --bubble-pane-max: 85%;
+    --bubble-user-max: min(var(--bubble-pane-max), 60ch);
+    --bubble-assistant-max: min(var(--bubble-pane-max), 65ch);
   }
 }
 

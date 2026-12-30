@@ -1,7 +1,7 @@
 import { useId, type FormEvent } from "react";
 import type { ChatPerson, ChatTopic } from "../../shared/conversations";
 import { ActionRow, Button, Modal, Notice, TopicPicker } from "./design-system/components";
-import { ThemePicker, useQuickTheme } from "./theme";
+import { useQuickTheme } from "./theme";
 
 export type ChatSettings = { title: string; topic: ChatTopic };
 
@@ -19,7 +19,6 @@ export function AccountMenu({ name, onDismiss, onSignOut, onSettings }: {
       quickTheme.apply();
       onDismiss();
     }}>Tema {quickTheme.label.toLocaleLowerCase("it")}</ActionRow>
-    <div className="account-theme"><ThemePicker /></div>
   </Modal>;
 }
 
