@@ -3,7 +3,7 @@ import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { JWTVerifyGetKey } from 'jose';
 import { z } from 'zod';
 
-export type Identity = { tenantId: string; objectId: string; displayName?: string };
+export type Identity = { tenantId: string; objectId: string; displayName?: string; verifiedEmail?: string };
 export type TokenVerifier = (token: string) => Promise<Identity>;
 type AuthCode = 'UNAUTHENTICATED' | 'ACCESS_DENIED' | 'SERVICE_UNAVAILABLE';
 
@@ -141,7 +141,15 @@ export function createTokenVerifier(options: TokenOptions): TokenVerifier {
       throw new AuthError('ACCESS_DENIED');
     }
     const displayName = typeof payload.name === 'string' ? payload.name.trim().slice(0, 256) : undefined;
-    return { tenantId: options.tenantId, objectId: objectId.data.toLowerCase(), ...(displayName && { displayName }) };
+    const verifiedEmail = payload.email_verified === true && typeof payload.email === 'string'
+      ? payload.email.trim().toLowerCase()
+      : undefined;
+    return {
+      tenantId: options.tenantId,
+      objectId: objectId.data.toLowerCase(),
+      ...(displayName && { displayName }),
+      ...(verifiedEmail && { verifiedEmail }),
+    };
   };
 }
 

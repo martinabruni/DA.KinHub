@@ -19,10 +19,10 @@ export function AppMark() {
   return <span className="app-mark"><Icon name="home" /></span>;
 }
 
-export function AccountButton({ name, onClick }: { name: string; onClick(): void }) {
+export function AccountButton({ name, expanded = false, onClick }: { name: string; expanded?: boolean; onClick(): void }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => [...part][0]).join("").toLocaleUpperCase("it") || "?";
   return <Button className="account-button" variant="ghost" aria-label={`${initials} · Account di ${name}`}
-    aria-haspopup="dialog" onClick={onClick}><span className="avatar" aria-hidden="true">{initials}</span></Button>;
+    aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick}><span className="avatar" aria-hidden="true">{initials}</span></Button>;
 }
 
 export function ScreenHeader({ title, headingRef, children }: {

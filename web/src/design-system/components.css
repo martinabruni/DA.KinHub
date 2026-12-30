@@ -321,7 +321,7 @@
   background: #FFE600;
   color: #110022;
   box-shadow: 4px 4px 0 #00F0FF;
-  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 :root[data-theme="neon-arcade"] .button[data-variant="ghost"],
 :root[data-theme="neon-arcade"] .button[data-variant="outline"] {
@@ -432,11 +432,23 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="neon-arcade"] .account-button[aria-expanded="true"] .avatar {
+    animation: neon-shake 650ms cubic-bezier(.36, .07, .19, .97) both;
+  }
+  :root[data-theme="neon-arcade"] .sending .icon {
+    animation: spin var(--motion-spin) linear infinite, neon-ping 1.25s ease-in-out infinite;
+  }
   :root[data-theme="neon-arcade"] .bubble {
-    animation: neon-pop 450ms cubic-bezier(.2, .8, .25, 1.15);
+    animation: neon-pop 450ms cubic-bezier(.2, .8, .25, 1.15) both;
   }
   :root[data-theme="neon-arcade"] .bubble[data-speaker="assistant"] .icon {
-    animation: neon-bot-bounce 850ms ease-in-out 1;
+    animation: neon-bot-bounce 2.2s ease-in-out infinite;
+  }
+  :root[data-theme="neon-arcade"] .app-mark .icon {
+    animation: neon-bot-bounce 2.2s ease-in-out infinite;
+  }
+  :root[data-theme="neon-arcade"] .notice[data-tone="success"] .icon {
+    animation: neon-wobble 3s ease-in-out infinite;
   }
 }
 @keyframes neon-jelly {
@@ -447,23 +459,54 @@
   100% { transform: scale(1, 1); }
 }
 @keyframes neon-pop {
-  from { opacity: 0; transform: scale(.94) rotate(-1deg); }
-  75% { transform: scale(1.02) rotate(.3deg); }
+  0% { opacity: 0; transform: translateY(25px) scale(.84) rotate(-2deg); }
+  68% { opacity: 1; transform: translateY(-4px) scale(1.035) rotate(.5deg); }
+  84% { transform: translateY(2px) scale(.985) rotate(-.2deg); }
   to { opacity: 1; transform: scale(1) rotate(0); }
 }
 @keyframes neon-bot-bounce {
-  0%, 100% { transform: translateY(0) rotate(0); }
-  45% { transform: translateY(-7px) rotate(-4deg); }
-  70% { transform: translateY(0) rotate(1deg); }
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-7px) rotate(4deg); }
+}
+@keyframes neon-wobble {
+  0%, 100% { transform: rotate(0) scale(1); }
+  18% { transform: rotate(-4deg) scale(1.04); }
+  38% { transform: rotate(4deg) scale(1.04); }
+  58% { transform: rotate(-3deg) scale(1.02); }
+  78% { transform: rotate(3deg) scale(1.02); }
+}
+@keyframes neon-shake {
+  0%, 100% { transform: translateX(0) rotate(0) scale(1); }
+  16% { transform: translateX(-2px) rotate(-2deg) scale(1.02); }
+  34% { transform: translateX(2px) rotate(2deg) scale(1.035); }
+  52% { transform: translateX(-1.5px) rotate(-1.5deg) scale(1.02); }
+  70% { transform: translateX(1px) rotate(1deg) scale(1.01); }
+  86% { transform: translateX(-.5px) rotate(-.5deg) scale(1); }
+}
+@keyframes neon-ping {
+  0%, 100% { scale: 1; opacity: 1; }
+  50% { scale: 1.14; opacity: .78; }
+}
+@keyframes neon-confetti-fly {
+  0% { opacity: 0; transform: translate3d(0, -8px, 0) rotate(0); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--confetti-drift), 72vh, 0) rotate(var(--confetti-rotation)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme="neon-arcade"] .button,
+  :root[data-theme="neon-arcade"] .account-button[aria-expanded="true"] .avatar,
+  :root[data-theme="neon-arcade"] .sending .icon,
   :root[data-theme="neon-arcade"] .bubble,
-  :root[data-theme="neon-arcade"] .bubble[data-speaker="assistant"] .icon {
+  :root[data-theme="neon-arcade"] .bubble[data-speaker="assistant"] .icon,
+  :root[data-theme="neon-arcade"] .app-mark .icon,
+  :root[data-theme="neon-arcade"] .notice[data-tone="success"] .icon,
+  :root[data-theme="neon-arcade"] .theme-confetti,
+  :root[data-theme="neon-arcade"] .theme-confetti i {
     animation: none;
     transition: none;
   }
+  :root[data-theme="neon-arcade"] .theme-confetti { display: none; }
   :root[data-theme="neon-arcade"] .button:enabled:hover,
   :root[data-theme="neon-arcade"] .button:enabled:active,
   :root[data-theme="neon-arcade"] .button:enabled:hover:active {

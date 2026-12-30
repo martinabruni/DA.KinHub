@@ -22,7 +22,7 @@ function ComponentSamples() {
     <div className="catalog-grid">
       <article className="catalog-card">
         <h3 className="type-section">Account e sessioni</h3>
-        <div className="catalog-row"><AppMark /><AccountButton name={demoAccount} onClick={() => setOverlay("account")} /></div>
+        <div className="catalog-row"><AppMark /><AccountButton name={demoAccount} expanded={overlay === "account"} onClick={() => setOverlay("account")} /></div>
         <ScreenHeader title="Sessioni">
           <Button icon="plus" aria-label="Nuova chat dimostrativa" onClick={() => {
             setTitle("Nuova chat");
@@ -41,7 +41,7 @@ function ComponentSamples() {
         </div>
         <Composer value={value} onChange={setValue} onSend={() => { setSent(value); setValue(""); setToast(true); }}
           onSettings={() => setOverlay("chat")}
-          account={<AccountButton name={demoAccount} onClick={() => setOverlay("account")} />} />
+          account={<AccountButton name={demoAccount} expanded={overlay === "account"} onClick={() => setOverlay("account")} />} />
       </article>
       <article className="catalog-card">
         <h3 className="type-section">Feedback</h3>
